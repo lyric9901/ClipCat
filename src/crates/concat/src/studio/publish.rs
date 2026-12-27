@@ -60,6 +60,9 @@ impl Studio {
         editor.set_keys_redo(hint("redo").into());
         editor.set_keys_split(hint("split").into());
         editor.set_keys_split_tool(hint("split-tool").into());
+        editor.set_keys_roll_tool(hint("roll-tool").into());
+        editor.set_keys_slip_tool(hint("slip-tool").into());
+        editor.set_keys_slide_tool(hint("slide-tool").into());
         editor.set_keys_delete_left(hint("delete-left").into());
         editor.set_keys_delete_right(hint("delete-right").into());
         editor.set_keys_pan(hint("pan").into());
@@ -248,7 +251,9 @@ impl Studio {
         });
     }
 
-    pub fn publish_dock(&self, _app: &App, models: &Models) {
+    pub fn publish_dock(&self, app: &App, models: &Models) {
+        app.global::<Editor>()
+            .set_active_workspace(self.active_workspace.as_str().into());
         let out = self.dock_layout();
         sync(&models.seats, out.seats);
         sync(&models.dividers, out.dividers);
@@ -650,6 +655,9 @@ impl Studio {
         editor.set_timeline_current_tab(active as i32);
         editor.set_playhead(self.playhead);
         self.publish_spoken(app);
+        let (tl_in, tl_out) = self.current_timeline_marks();
+        editor.set_timeline_mark_in(tl_in.map_or(-1.0, |v| v as f32));
+        editor.set_timeline_mark_out(tl_out.map_or(-1.0, |v| v as f32));
         sync(&models.key_marks, self.key_marks());
         editor.set_scroll_left(self.lanes.scroll_left);
         editor.set_seconds_per_pixel(self.lanes.seconds_per_pixel);

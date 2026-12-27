@@ -8,13 +8,13 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{
-    AGENT, BookId, Key, Lib, Library, Sel, ShelfId, WINDOW, add_book, add_shelf, book, edit, entry,
-    library, retitle, shelf, titles, try_edit,
-};
 use concat_doc::{
     AnyTable, Budget, ChangePart, ChangeSet, Changed, Document, Draft, Entry, History, NotCurrent,
     Origin, PATH_BYTES, Recorded, Revision, Schema, Table, TableChanges, TypedId, Weigh, Writer,
+};
+use common::{
+    AGENT, BookId, Key, Lib, Library, Sel, ShelfId, WINDOW, add_book, add_shelf, book, edit, entry,
+    library, retitle, shelf, titles, try_edit,
 };
 
 /// Half a second: how long after a step a small repeat still joins it.

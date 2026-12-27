@@ -22,6 +22,7 @@ pub mod animate;
 pub mod arena;
 #[cfg(test)]
 mod curve_tidy_tests;
+pub mod audio;
 pub mod frame;
 #[cfg(test)]
 mod frame_rate_tests;
@@ -29,15 +30,28 @@ pub mod halt;
 pub mod mask;
 pub mod motion;
 pub mod retime;
+pub mod scopes;
+pub mod scrub;
 pub mod shader;
 #[cfg(test)]
 mod speed_curve_tests;
 pub mod time;
 pub mod timeline;
 
+pub use audio::{
+    DuckingEnvelope, KWeightingFilter, MasterBus, PanLaw, TrackMixerChannel, db_to_linear,
+    linear_to_db,
+};
 pub use frame::Frame;
 pub use halt::Halt;
 pub use retime::SpeedCurve;
+pub use scopes::{
+    ColorBarTarget, HistogramData, RgbParadeData, VectorscopeData, VideoScopesAnalyzer,
+    WaveformData,
+};
+pub use scrub::{ScrubDirection, ScrubTrajectory};
 pub use shader::{Lut, RevealMap, ShaderPass, Stage, TransitionPass};
-pub use time::{FrameRate, Rational, TimeRange};
-pub use timeline::{Blend, Clip, ClipId, Project, Timeline, Track, TrackId, TrackKind};
+pub use time::{FrameRate, Rational, ShuttleSpeed, TimeRange};
+pub use timeline::{
+    AudioFadeCurve, Blend, Clip, ClipId, Project, Timeline, Track, TrackId, TrackKind,
+};

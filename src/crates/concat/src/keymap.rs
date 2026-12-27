@@ -24,8 +24,71 @@
 //! of everything this module sees. [`reserved`] names their chords so a
 //! capture in Settings is turned away rather than shadowing them.
 
+use serde::{Deserialize, Serialize};
+
 use crate::i18n;
 use crate::prefs::Preferences;
+
+/// Keyboard shortcut presets matching industry-standard NLEs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeymapPreset {
+    /// Default Concat shortcuts.
+    #[default]
+    #[serde(alias = "concat")]
+    Concat,
+    /// Adobe Premiere Pro shortcuts.
+    Premiere,
+    /// DaVinci Resolve shortcuts.
+    Resolve,
+    /// Apple Final Cut Pro shortcuts.
+    FinalCut,
+}
+
+impl KeymapPreset {
+    /// All supported keymap presets.
+    pub const ALL: [KeymapPreset; 4] = [
+        KeymapPreset::Concat,
+        KeymapPreset::Premiere,
+        KeymapPreset::Resolve,
+        KeymapPreset::FinalCut,
+    ];
+
+    /// Machine identifier.
+    pub fn id(self) -> &'static str {
+        match self {
+            KeymapPreset::Concat => "concat",
+            KeymapPreset::Premiere => "premiere",
+            KeymapPreset::Resolve => "resolve",
+            KeymapPreset::FinalCut => "final-cut",
+        }
+    }
+
+    /// Display label.
+    pub fn label(self) -> &'static str {
+        match self {
+            KeymapPreset::Concat => "Concat (Default)",
+            KeymapPreset::Premiere => "Adobe Premiere Pro",
+            KeymapPreset::Resolve => "DaVinci Resolve",
+            KeymapPreset::FinalCut => "Final Cut Pro",
+        }
+    }
+
+    /// Preset from picker index.
+    pub fn from_index(index: usize) -> Self {
+        Self::ALL.get(index).copied().unwrap_or_default()
+    }
+
+    /// Index in [`KeymapPreset::ALL`].
+    pub fn to_index(self) -> usize {
+        Self::ALL.iter().position(|&p| p == self).unwrap_or(0)
+    }
+
+    /// Display labels in picker order.
+    pub fn labels() -> Vec<String> {
+        Self::ALL.iter().map(|p| p.label().to_string()).collect()
+    }
+}
 
 /// One action the keyboard reaches, and the chords it ships on.
 ///
@@ -62,6 +125,10 @@ pub const ACTIONS: &[Action] = &[
     Action {
         id: "settings",
         defaults: &["ctrl+,"],
+    },
+    Action {
+        id: "command-palette",
+        defaults: &["ctrl+p", "ctrl+shift+p"],
     },
     // Editing.
     Action {
@@ -133,8 +200,28 @@ pub const ACTIONS: &[Action] = &[
         defaults: &["b"],
     },
     Action {
-        id: "mute",
+        id: "roll-tool",
+        defaults: &["r"],
+    },
+    Action {
+        id: "slip-tool",
+        defaults: &["y"],
+    },
+    Action {
+        id: "slide-tool",
+        defaults: &["u"],
+    },
+    Action {
+        id: "select-tool",
+        defaults: &["v"],
+    },
+    Action {
+        id: "add-marker",
         defaults: &["m"],
+    },
+    Action {
+        id: "mute",
+        defaults: &["shift+m"],
     },
     // The hand: the pan tool, on and off, the key every editor's canvas
     // grabs with.
@@ -176,6 +263,18 @@ pub const ACTIONS: &[Action] = &[
         defaults: &["space"],
     },
     Action {
+        id: "shuttle-reverse",
+        defaults: &["j"],
+    },
+    Action {
+        id: "shuttle-stop",
+        defaults: &["k"],
+    },
+    Action {
+        id: "shuttle-forward",
+        defaults: &["l"],
+    },
+    Action {
         id: "start",
         defaults: &["home"],
     },
@@ -201,6 +300,31 @@ pub const ACTIONS: &[Action] = &[
         id: "next-edit",
         defaults: &["down"],
     },
+    // 3-point editing and marks
+    Action {
+        id: "mark-in",
+        defaults: &["i"],
+    },
+    Action {
+        id: "mark-out",
+        defaults: &["o"],
+    },
+    Action {
+        id: "clear-marks",
+        defaults: &["alt+x"],
+    },
+    Action {
+        id: "insert-edit",
+        defaults: &[","],
+    },
+    Action {
+        id: "overwrite-edit",
+        defaults: &["."],
+    },
+    Action {
+        id: "toggle-scrub-audio",
+        defaults: &["shift+s"],
+    },
 ];
 
 /// The action a row and a dispatch speak, by its id.
@@ -221,6 +345,7 @@ pub fn name(id: &str) -> String {
         "import" => i18n::t("studio.importMedia"),
         "export" => i18n::t("studio.export"),
         "settings" => i18n::t("common.settings"),
+        "command-palette" => "Command Palette".to_string(),
         "undo" => i18n::t("studio.undo"),
         "redo" => i18n::t("studio.redo"),
         "select-all" => i18n::t("shortcuts.selectAll"),
@@ -236,6 +361,11 @@ pub fn name(id: &str) -> String {
         "delete-left" => i18n::t("shortcuts.deleteLeft"),
         "delete-right" => i18n::t("shortcuts.deleteRight"),
         "split-tool" => i18n::t("shortcuts.splitTool"),
+        "roll-tool" => "Rolling Edit Tool".to_string(),
+        "slip-tool" => "Slip Tool".to_string(),
+        "slide-tool" => "Slide Tool".to_string(),
+        "select-tool" => "Selection Tool".to_string(),
+        "add-marker" => "Add Marker".to_string(),
         "mute" => i18n::t("studio.mute"),
         "pan" => i18n::t("shortcuts.pan"),
         "crop" => i18n::t("clipInspector.crop"),
@@ -245,14 +375,84 @@ pub fn name(id: &str) -> String {
         "zoom-in" => i18n::t("common.zoomIn"),
         "zoom-out" => i18n::t("common.zoomOut"),
         "play" => i18n::t("previewPane.play"),
+        "shuttle-reverse" => "Shuttle Reverse (J)".to_string(),
+        "shuttle-stop" => "Shuttle Stop (K)".to_string(),
+        "shuttle-forward" => "Shuttle Forward (L)".to_string(),
         "start" => i18n::t("common.goToStart"),
         "end" => i18n::t("common.goToEnd"),
         "step-back" => i18n::t("shortcuts.stepBack"),
         "step-forward" => i18n::t("shortcuts.stepForward"),
         "prev-edit" => i18n::t("shortcuts.prevEdit"),
         "next-edit" => i18n::t("shortcuts.nextEdit"),
+        "mark-in" => "Mark In (I)".to_string(),
+        "mark-out" => "Mark Out (O)".to_string(),
+        "clear-marks" => "Clear In/Out Marks (Alt+X)".to_string(),
+        "insert-edit" => "Insert Edit (,)".to_string(),
+        "overwrite-edit" => "Overwrite Edit (.)".to_string(),
+        "toggle-scrub-audio" => "Toggle Audio Scrubbing (Shift+S)".to_string(),
         _ => String::new(),
     }
+}
+
+/// The chords an action defaults to for the given preset.
+pub fn defaults(preset: KeymapPreset, action: &Action) -> &'static [&'static str] {
+    match (preset, action.id) {
+        (KeymapPreset::Premiere, "split") => &["ctrl+k"],
+        (KeymapPreset::Premiere, "split-tool") => &["c"],
+        (KeymapPreset::Premiere, "roll-tool") => &["n"],
+        (KeymapPreset::Premiere, "slip-tool") => &["y"],
+        (KeymapPreset::Premiere, "slide-tool") => &["u"],
+        (KeymapPreset::Premiere, "select-tool") => &["v"],
+        (KeymapPreset::Premiere, "export") => &["ctrl+m"],
+        (KeymapPreset::Premiere, "snap") => &["s"],
+        (KeymapPreset::Premiere, "preview-axis") => &["shift+s"],
+        (KeymapPreset::Premiere, "zoom-in") => &["=", "+", "ctrl+=", "ctrl+plus"],
+        (KeymapPreset::Premiere, "zoom-out") => &["-", "ctrl+-"],
+
+        (KeymapPreset::Resolve, "split") => &["ctrl+\\"],
+        (KeymapPreset::Resolve, "roll-tool") => &["t"],
+        (KeymapPreset::Resolve, "slip-tool") => &["y"],
+        (KeymapPreset::Resolve, "slide-tool") => &["u"],
+        (KeymapPreset::Resolve, "select-tool") => &["a"],
+        (KeymapPreset::Resolve, "mute") => &["d"],
+        (KeymapPreset::Resolve, "delete") => &["backspace"],
+        (KeymapPreset::Resolve, "ripple-delete") => &["delete", "shift+backspace"],
+        (KeymapPreset::Resolve, "delete-left") => &["ctrl+shift+[", "q"],
+        (KeymapPreset::Resolve, "delete-right") => &["ctrl+shift+]", "w"],
+        (KeymapPreset::Resolve, "zoom-in") => &["ctrl+=", "ctrl+plus", "=", "+"],
+        (KeymapPreset::Resolve, "zoom-out") => &["ctrl+-", "-"],
+
+        (KeymapPreset::FinalCut, "roll-tool") => &["t"],
+        (KeymapPreset::FinalCut, "select-tool") => &["a"],
+        (KeymapPreset::FinalCut, "mute") => &["v"],
+        (KeymapPreset::FinalCut, "freeze") => &["alt+f"],
+        (KeymapPreset::FinalCut, "delete-left") => &["alt+[", "q"],
+        (KeymapPreset::FinalCut, "delete-right") => &["alt+]", "w"],
+        (KeymapPreset::FinalCut, "zoom-in") => &["ctrl+=", "ctrl+plus", "=", "+"],
+        (KeymapPreset::FinalCut, "zoom-out") => &["ctrl+-", "-"],
+        (KeymapPreset::FinalCut, "insert-edit") => &["w", ","],
+        (KeymapPreset::FinalCut, "overwrite-edit") => &["d", "."],
+
+        _ => action.defaults,
+    }
+}
+
+/// Searches all registered actions matching a query string.
+pub fn search_actions(query: &str) -> Vec<&'static Action> {
+    let q = query.trim().to_ascii_lowercase();
+    ACTIONS
+        .iter()
+        .filter(|action| {
+            if q.is_empty() {
+                return true;
+            }
+            action.id.to_ascii_lowercase().contains(&q)
+                || action
+                    .defaults
+                    .iter()
+                    .any(|d| d.to_ascii_lowercase().contains(&q))
+        })
+        .collect()
 }
 
 /// The chord `id` is on now: what was bound over the default, the
@@ -263,7 +463,7 @@ pub fn bound<'a>(prefs: &'a Preferences, id: &str) -> Option<&'a str> {
     match prefs.keybinds.get(id) {
         Some(custom) if custom.is_empty() => None,
         Some(custom) => Some(custom.as_str()),
-        None => action.defaults.first().copied(),
+        None => defaults(prefs.keymap_preset, action).first().copied(),
     }
 }
 
@@ -278,7 +478,7 @@ pub fn label(prefs: &Preferences, id: &str) -> String {
 fn answers(prefs: &Preferences, action: &Action, chord: &str) -> bool {
     match prefs.keybinds.get(action.id) {
         Some(custom) => !custom.is_empty() && custom == chord,
-        None => action.defaults.contains(&chord),
+        None => defaults(prefs.keymap_preset, action).contains(&chord),
     }
 }
 
@@ -324,7 +524,7 @@ pub fn bind(prefs: &mut Preferences, id: &str, chord: &str) -> Option<&'static s
             lost = Some(other.id);
         }
     }
-    if action.defaults.contains(&chord) {
+    if defaults(prefs.keymap_preset, action).contains(&chord) {
         prefs.keybinds.remove(id);
     } else {
         prefs.keybinds.insert(id.to_owned(), chord.to_owned());
@@ -337,7 +537,7 @@ pub fn bind(prefs: &mut Preferences, id: &str, chord: &str) -> Option<&'static s
 pub fn reset(prefs: &mut Preferences, id: &str) -> Option<&'static str> {
     let action = action(id)?;
     prefs.keybinds.remove(id);
-    let default = action.defaults.first()?;
+    let default = defaults(prefs.keymap_preset, action).first()?;
     let mut lost = None;
     for other in ACTIONS {
         if other.id != id && answers(prefs, other, default) {
@@ -744,21 +944,15 @@ mod tests {
     #[test]
     fn reset_takes_the_shipped_chord_back() {
         let mut prefs = Preferences::default();
-        // Delete Left took M from mute, leaving mute none.
-        assert_eq!(bind(&mut prefs, "delete-left", "m"), Some("mute"));
+        assert_eq!(bind(&mut prefs, "delete-left", "shift+m"), Some("mute"));
         assert_eq!(bound(&prefs, "mute"), None);
-        assert_eq!(bound(&prefs, "delete-left"), Some("m"));
-        // Mute's own Reset puts M back where it ships, taking it off
-        // Delete Left — a chord is one action's, and mute is the
-        // action it belongs to.
+        assert_eq!(bound(&prefs, "delete-left"), Some("shift+m"));
         assert_eq!(reset(&mut prefs, "mute"), Some("delete-left"));
-        assert_eq!(bound(&prefs, "mute"), Some("m"));
+        assert_eq!(bound(&prefs, "mute"), Some("shift+m"));
         assert_eq!(bound(&prefs, "delete-left"), None);
-        // Delete Left's Reset returns it to Q, which nobody holds, so
-        // there is no loser to name.
         assert_eq!(reset(&mut prefs, "delete-left"), None);
         assert_eq!(bound(&prefs, "delete-left"), Some("q"));
-        assert_eq!(bound(&prefs, "mute"), Some("m"));
+        assert_eq!(bound(&prefs, "mute"), Some("shift+m"));
         reset_all(&mut prefs);
         assert!(prefs.keybinds.is_empty());
     }
@@ -827,5 +1021,28 @@ mod tests {
                 action.id
             );
         }
+    }
+
+    #[test]
+    fn j_k_l_shuttle_keys_resolve_to_shuttle_actions() {
+        let prefs = Preferences::default();
+        assert_eq!(resolve(&prefs, "j"), Some("shuttle-reverse"));
+        assert_eq!(resolve(&prefs, "k"), Some("shuttle-stop"));
+        assert_eq!(resolve(&prefs, "l"), Some("shuttle-forward"));
+    }
+
+    #[test]
+    fn premiere_preset_defaults() {
+        let mut prefs = Preferences::default();
+        prefs.keymap_preset = KeymapPreset::Premiere;
+
+        assert_eq!(resolve(&prefs, "ctrl+k"), Some("split"));
+        assert_eq!(resolve(&prefs, "c"), Some("split-tool"));
+        assert_eq!(resolve(&prefs, "ctrl+m"), Some("export"));
+        assert_eq!(resolve(&prefs, "s"), Some("snap"));
+        assert_eq!(resolve(&prefs, "shift+s"), Some("preview-axis"));
+        assert_eq!(resolve(&prefs, "="), Some("zoom-in"));
+        assert_eq!(resolve(&prefs, "+"), Some("zoom-in"));
+        assert_eq!(resolve(&prefs, "-"), Some("zoom-out"));
     }
 }

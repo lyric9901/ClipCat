@@ -267,7 +267,94 @@ export component TitleBar inherits Rectangle {
             }
         }
 
+        if !root.minimal && !root.covered: VerticalLayout {
+            alignment: center;
+            padding-left: 4px;
+            HorizontalLayout {
+                spacing: 2px;
+                HeaderIconButton {
+                    glyph: Glyph.undo;
+                    enabled: Editor.can-undo;
+                    clicked => { Editor.undo-clicked(); }
+                }
+                HeaderIconButton {
+                    glyph: Glyph.redo;
+                    enabled: Editor.can-redo;
+                    clicked => { Editor.redo-clicked(); }
+                }
+            }
+        }
+
         Rectangle { horizontal-stretch: 1; }
+
+        // Workspace presets switcher
+        if !root.minimal && !root.covered: VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 2px;
+                WorkspaceTab {
+                    name: "Editing";
+                    active: Editor.active-workspace == "Editing";
+                    clicked => { Editor.workspace-selected("Editing"); }
+                }
+                WorkspaceTab {
+                    name: "Color";
+                    active: Editor.active-workspace == "Color";
+                    clicked => { Editor.workspace-selected("Color"); }
+                }
+                WorkspaceTab {
+                    name: "Audio";
+                    active: Editor.active-workspace == "Audio";
+                    clicked => { Editor.workspace-selected("Audio"); }
+                }
+                WorkspaceTab {
+                    name: "Motion";
+                    active: Editor.active-workspace == "Motion";
+                    clicked => { Editor.workspace-selected("Motion"); }
+                }
+                WorkspaceTab {
+                    name: "Effects";
+                    active: Editor.active-workspace == "Effects";
+                    clicked => { Editor.workspace-selected("Effects"); }
+                }
+                WorkspaceTab {
+                    name: "Custom";
+                    active: Editor.active-workspace == "Custom";
+                    clicked => { Editor.workspace-selected("Custom"); }
+                }
+            }
+        }
+
+        if !root.minimal && !root.covered: Rectangle { width: 6px; }
+
+        // Real-time performance readout (RAM & engine status)
+        if !root.minimal && !root.covered && Editor.performance-info != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 20px;
+                border-radius: Theme.r-xs;
+                background: Theme.field;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    alignment: center;
+                    spacing: 4px;
+                    Rectangle {
+                        width: 6px;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: #10B981;
+                    }
+                    Text {
+                        text: Editor.performance-info;
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-xs;
+                    }
+                }
+            }
+        }
+
+        if !root.minimal && !root.covered: Rectangle { width: 4px; }
 
         // Beside Settings, because it is the same sort of thing: neither one
         // is about the project, both are about the window you are looking at

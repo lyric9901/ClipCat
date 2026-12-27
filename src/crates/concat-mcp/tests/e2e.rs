@@ -38,6 +38,9 @@ impl Agent {
             .env_remove("CONCAT_API_ADDRESS")
             .env_remove("CONCAT_API_TOKEN")
             .env_remove("CONCAT_MCP_ROOTS")
+            .env_remove("CONCAT_API_ADDRESS")
+            .env_remove("CONCAT_API_TOKEN")
+            .env_remove("CONCAT_MCP_ROOTS")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());

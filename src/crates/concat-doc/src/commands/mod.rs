@@ -305,6 +305,8 @@ pub struct ItemPatch {
     pub cut_in: Option<Option<CutIn>>,
     /// Its gain; below zero is zero.
     pub volume: Option<f64>,
+    /// Where its window starts in its own content time (Slip).
+    pub offset: Option<Tick>,
 }
 
 /// One edit. Each is one transaction, and so one step of undo.

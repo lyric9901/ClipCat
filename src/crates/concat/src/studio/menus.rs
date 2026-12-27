@@ -655,7 +655,12 @@ impl Studio {
         }
         let pressed = doc_view::tick(f64::from(seconds));
         let at = doc_view::sequence(self.doc())
-            .and_then(|sequence| sequence.frame.rate.snap(pressed, concat_doc::Snap::Nearest))
+            .and_then(|sequence| {
+                sequence
+                    .frame
+                    .rate
+                    .snap(pressed, concat_doc::Snap::Nearest)
+            })
             .unwrap_or(pressed);
         if !cuts(clip, at) {
             return;

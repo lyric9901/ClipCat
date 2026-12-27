@@ -91,20 +91,22 @@ pub fn open(mode: Mode) -> Result<Box<dyn Backend>, String> {
 /// Where the window's server is, and its token: the environment's if it
 /// names them, the window's listing otherwise.
 fn locate() -> Result<(SocketAddr, String), String> {
-    let address = std::env::var("CONCAT_API_ADDRESS")
+    let address = std::env::var("CLIPCAT_API_ADDRESS")
+        .or_else(|_| std::env::var("CONCAT_API_ADDRESS"))
         .ok()
         .filter(|text| !text.is_empty());
-    let token = std::env::var("CONCAT_API_TOKEN")
+    let token = std::env::var("CLIPCAT_API_TOKEN")
+        .or_else(|_| std::env::var("CONCAT_API_TOKEN"))
         .ok()
         .filter(|text| !text.is_empty());
     if let (Some(address), Some(token)) = (&address, &token) {
         let address = address.parse().map_err(|_| {
-            format!("CONCAT_API_ADDRESS {address:?} is not an address like 127.0.0.1:7420")
+            format!("CLIPCAT_API_ADDRESS {address:?} is not an address like 127.0.0.1:7420")
         })?;
         return Ok((address, token.clone()));
     }
     if address.is_some() != token.is_some() {
-        return Err("CONCAT_API_ADDRESS and CONCAT_API_TOKEN go together".to_owned());
+        return Err("CLIPCAT_API_ADDRESS and CLIPCAT_API_TOKEN go together".to_owned());
     }
     let dirs = AppDirs::locate()?;
     let path = discovery::path_in(&dirs.config);
@@ -179,12 +181,17 @@ impl Headless {
     /// roots `CONCAT_MCP_ROOTS` names (the platform's path-list syntax),
     /// or the user's home.
     pub fn start() -> Result<Headless, String> {
-        Ok(Headless::with_api(Api::new(Arc::new(|_| {}))?))
+        let dirs = AppDirs::locate()?;
+        for error in concat_api::install_effects(&dirs) {
+            eprintln!("concat mcp: imported effect not loaded: {error}");
+        }
+        Ok(Headless::with_api(Api::with_dirs(dirs, Arc::new(|_| {}))))
     }
 
     /// An API made by the caller - a test's, over a scratch folder.
     pub fn with_api(mut api: Api) -> Headless {
         let roots: Vec<PathBuf> = std::env::var_os("CONCAT_MCP_ROOTS")
+            .or_else(|| std::env::var_os("CONCAT_MCP_ROOTS"))
             .map(|roots| std::env::split_paths(&roots).collect())
             .filter(|roots: &Vec<PathBuf>| !roots.is_empty())
             .unwrap_or_else(concat_server::home_root);

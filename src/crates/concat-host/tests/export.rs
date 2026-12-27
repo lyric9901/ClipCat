@@ -762,7 +762,8 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Scratch {
-        let dir = std::env::temp_dir().join(format!("concat-export-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("concat-export-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("makes the scratch folder");
         Scratch(dir)

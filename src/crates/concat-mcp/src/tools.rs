@@ -45,11 +45,11 @@ const STAGE_PLACES: f64 = 5.0;
 /// has no word for, or none yet, is counted as the first.
 fn stage_place(stage: &str) -> f64 {
     match stage {
-        "cutout" => 0.0,
-        "stabilize" => 1.0,
-        "rendering" | "rendering in software" => 2.0,
-        "mixing audio" => 3.0,
-        "muxing" => 4.0,
+        "cutout" | "loading" | "reading" => 0.0,
+        "stabilize" | "hearing" | "reversing" | "download" => 1.0,
+        "video" | "rendering" | "rendering in software" => 2.0,
+        "audio" | "mixing audio" => 3.0,
+        "mux" | "muxing" => 4.0,
         _ => 0.0,
     }
 }
@@ -59,6 +59,13 @@ fn stage_place(stage: &str) -> f64 {
 pub enum Action {
     /// An API method, its arguments the method's params.
     Method {
+        /// The method's name, `area.verb`.
+        method: &'static str,
+        /// What the reply is shown as.
+        reply: Reply,
+    },
+    /// A compact-schema API method (keeps agent context lean).
+    CompactMethod {
         /// The method's name, `area.verb`.
         method: &'static str,
         /// What the reply is shown as.
@@ -82,6 +89,10 @@ pub enum Action {
     Mask,
     /// `preview.frame`, as an image.
     PreviewFrame,
+    /// `media.filmstrip`, as an image.
+    MediaFilmstrip,
+    /// Fast silence + beat/transient analysis over `media.peaks`.
+    AudioAnalyze,
 }
 
 /// How a reply is shown to the agent.
@@ -127,6 +138,24 @@ const fn method(
         destructive: false,
         idempotent: false,
         action: Action::Method { method, reply },
+    }
+}
+
+const fn compact_method(
+    name: &'static str,
+    title: &'static str,
+    description: &'static str,
+    method: &'static str,
+    reply: Reply,
+) -> Tool {
+    Tool {
+        name,
+        title,
+        description,
+        read_only: false,
+        destructive: false,
+        idempotent: false,
+        action: Action::CompactMethod { method, reply },
     }
 }
 
@@ -499,8 +528,8 @@ pub fn catalogue() -> Vec<Tool> {
         .reading(),
         Tool {
             name: "export_wait",
-            title: "Wait for an export",
-            description: "Waits for an export job to end, up to `timeoutSeconds` (60 by default, 600 at most), reporting progress as it goes, and returns its status as `export_status` does. If it is still running when the time is up, call it again.",
+            title: "Wait for a job",
+            description: "Waits for any running job (`export_start`, `captions_transcribe`, `speech_speak`, `clip_reverse`, `models_download`) to finish, up to `timeoutSeconds` (60 default, 600 max), reporting progress. Returns `JobStatus` including outputs (`segments` for captions, `output`/`duration` for speech, `output`/`sourceStart`/`covered` for reverse). Call again if still running.",
             read_only: true,
             destructive: false,
             idempotent: true,
@@ -514,6 +543,165 @@ pub fn catalogue() -> Vec<Tool> {
             Raw,
         )
         .destroying(),
+        compact_method(
+            "captions_transcribe",
+            "Transcribe clip audio",
+            "Runs local Whisper transcription on a clip's sound as a job; wait with `export_wait` to get timed `segments` and words, then place with `captions_place`.",
+            "captions.transcribe",
+            Raw,
+        ),
+        compact_method(
+            "captions_place",
+            "Place timed captions",
+            "Places transcribed/corrected caption `segments` over a clip using a style id from `captions_styles` (one undo step).",
+            "captions.place",
+            Summary,
+        ),
+        compact_method(
+            "captions_styles",
+            "List caption styles",
+            "Lists built-in and installed caption styles with ids, layouts, and looks for `captions_place`.",
+            "captions.styles",
+            Raw,
+        )
+        .reading(),
+        compact_method(
+            "captions_import",
+            "Import SRT captions",
+            "Imports a `.srt` subtitle file onto a caption lane on the active timeline (one undo step).",
+            "captions.import",
+            Summary,
+        ),
+        compact_method(
+            "captions_list",
+            "List timeline captions",
+            "Lists captions on the active timeline in time order with words, timings, and keyword flags.",
+            "captions.list",
+            Raw,
+        )
+        .reading(),
+        compact_method(
+            "captions_edit",
+            "Edit captions",
+            "Applies caption edits (retext, split, join, move, keyword, replace, delete) as one undo step.",
+            "captions.edit",
+            Raw,
+        ),
+        compact_method(
+            "captions_cancel",
+            "Cancel transcription",
+            "Stops a running `captions_transcribe` job; it then ends with state \"cancelled\".",
+            "captions.cancel",
+            Raw,
+        )
+        .destroying(),
+        compact_method(
+            "models_list",
+            "List AI models",
+            "Lists local speech-recognition and text-to-speech models, download state, and available voices.",
+            "models.list",
+            Raw,
+        )
+        .reading(),
+        compact_method(
+            "models_download",
+            "Download AI model",
+            "Downloads a `transcriber` or `speech` model as a job; follow with `export_wait`.",
+            "models.download",
+            Raw,
+        ),
+        compact_method(
+            "models_delete",
+            "Delete AI model",
+            "Removes a downloaded `transcriber` or `speech` model unless in use.",
+            "models.delete",
+            Raw,
+        )
+        .destroying(),
+        compact_method(
+            "speech_speak",
+            "Generate voiceover (TTS)",
+            "Synthesizes text to speech locally into the project folder as a job; follow with `export_wait` for `output` and `duration`, then import with `media_import`.",
+            "speech.speak",
+            Raw,
+        ),
+        compact_method(
+            "speech_cancel",
+            "Cancel voiceover",
+            "Stops a running `speech_speak` job; it then ends with state \"cancelled\".",
+            "speech.cancel",
+            Raw,
+        )
+        .destroying(),
+        compact_method(
+            "clip_freeze",
+            "Freeze frame",
+            "Splits a video/image clip at `time` seconds and inserts a held still frame for `duration` seconds (1 s default) in one undo step.",
+            "clips.freeze",
+            Summary,
+        ),
+        compact_method(
+            "clip_replace",
+            "Replace clip media",
+            "Swaps a clip's source file while preserving position, length, effects, and transforms (one undo step).",
+            "clips.replace",
+            Summary,
+        ),
+        compact_method(
+            "clip_reverse",
+            "Reverse clip",
+            "Renders a clip's visible span backwards into project cache as a job; follow with `export_wait`, then apply with `clip_use_reversed`.",
+            "clips.reverse",
+            Raw,
+        ),
+        compact_method(
+            "clip_use_reversed",
+            "Apply reversed clip",
+            "Points a clip at the reversed copy returned by `export_wait` (`output`, `sourceStart`, `covered`) in one undo step.",
+            "clips.useReversed",
+            Summary,
+        ),
+        compact_method(
+            "reverse_cancel",
+            "Cancel reverse",
+            "Stops a running `clip_reverse` job; it then ends with state \"cancelled\".",
+            "reverse.cancel",
+            Raw,
+        )
+        .destroying(),
+        compact_method(
+            "media_peaks",
+            "Audio loudness peaks",
+            "Returns cached min/max waveform slices (`perSecond` slices/s) for a media file.",
+            "media.peaks",
+            Raw,
+        )
+        .reading(),
+        Tool {
+            name: "media_filmstrip",
+            title: "Clip filmstrip sheet",
+            description: "Returns a single horizontal PNG contact sheet of `count` frames (1-60) from a video file across `from`..`to` seconds at `height` px (16-240). Faster and leaner than calling `preview_frame` repeatedly.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::MediaFilmstrip,
+        },
+        Tool {
+            name: "audio_analyze",
+            title: "Detect silences and beats",
+            description: "Fast offline analysis over cached `media.peaks`: returns `silences` (`{start, end, duration}`) for auto-jump-cuts and `beats` (timestamps in seconds) for beat-synced cuts. Defaults: `thresholdDb: -35`, `minSilenceSeconds: 0.35`, `paddingSeconds: 0.06`, `minBeatIntervalSeconds: 0.25`, `perSecond: 40`.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::AudioAnalyze,
+        },
+        compact_method(
+            "template_save",
+            "Save as template",
+            "Packs an open project into a reusable template bundle.",
+            "template.save",
+            Raw,
+        ),
         Tool {
             name: "preview_frame",
             title: "Preview a frame",
@@ -655,6 +843,7 @@ impl Default for Toolbox {
 fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
     match tool.action {
         Action::Method { method, .. } => schemas.method(method),
+        Action::CompactMethod { method, .. } => schemas.method_compact(method),
         Action::Command { op } => schemas.command(op),
         Action::Version => schemas.method("version"),
         Action::TimelineRead => schemas.method("project.get"),
@@ -670,6 +859,21 @@ fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
             Some(schema)
         }
         Action::PreviewFrame => schemas.method("preview.frame"),
+        Action::MediaFilmstrip => schemas.method_compact("media.filmstrip"),
+        Action::AudioAnalyze => Some(json!({
+            "type": "object",
+            "properties": {
+                "file": { "type": "string", "description": "Media file path to analyze." },
+                "path": { "type": "string", "description": "Optional open project path for cached peaks." },
+                "stream": { "type": "integer", "minimum": 0, "description": "Audio stream index." },
+                "perSecond": { "type": "number", "minimum": 1, "maximum": 100, "default": 40, "description": "Peak slices per second." },
+                "thresholdDb": { "type": "number", "maximum": 0, "default": -35.0, "description": "Silence threshold in dBFS." },
+                "minSilenceSeconds": { "type": "number", "minimum": 0.05, "default": 0.35, "description": "Minimum silence span." },
+                "paddingSeconds": { "type": "number", "minimum": 0, "default": 0.06, "description": "Speech edge padding kept on each side." },
+                "minBeatIntervalSeconds": { "type": "number", "minimum": 0.05, "default": 0.25, "description": "Minimum gap between detected beats." }
+            },
+            "required": ["file"]
+        })),
         Action::Mask => {
             let update = schemas.command("updateClip")?;
             let mut masks = update
@@ -754,7 +958,7 @@ fn edit(op: &str, mut arguments: Value) -> Result<Request, ApiError> {
 fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, ApiError> {
     let backend = context.backend;
     match tool.action {
-        Action::Method { method, reply } => {
+        Action::Method { method, reply } | Action::CompactMethod { method, reply } => {
             let result = backend.call(request(method, arguments)?)?;
             Ok(Outcome::json(match reply {
                 Reply::Raw => result,
@@ -780,6 +984,8 @@ fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, A
         }
         Action::ExportWait => export_wait(arguments, backend, context.cancelled, context.progress),
         Action::PreviewFrame => preview(arguments, backend),
+        Action::MediaFilmstrip => filmstrip(arguments, backend),
+        Action::AudioAnalyze => audio_analyze(arguments, backend),
         Action::Mask => {
             let result = backend.call(mask(arguments)?)?;
             Ok(Outcome::json(summary::view(&result)))
@@ -1004,6 +1210,170 @@ fn preview(mut arguments: Value, backend: &mut dyn Backend) -> Result<Outcome, A
     })
 }
 
+/// `media_filmstrip`: returns a contact sheet PNG image block.
+fn filmstrip(arguments: Value, backend: &mut dyn Backend) -> Result<Outcome, ApiError> {
+    let result = backend.call(request("media.filmstrip", arguments)?)?;
+    let Some(png) = result.get("png").and_then(Value::as_str) else {
+        return Ok(Outcome::json(result));
+    };
+    Ok(Outcome {
+        content: vec![
+            json!({ "type": "image", "data": png, "mimeType": "image/png" }),
+            json!({
+                "type": "text",
+                "text": format!("Filmstrip {}×{}.", result["width"], result["height"]),
+            }),
+        ],
+        structured: Some(json!({ "width": result["width"], "height": result["height"] })),
+        is_error: false,
+    })
+}
+
+/// Fast offline silence & beat analysis over cached `media.peaks`.
+fn detect_from_peaks(
+    envelope: &[f64],
+    per_second: f64,
+    threshold_db: f64,
+    min_silence: f64,
+    padding: f64,
+    min_beat_interval: f64,
+) -> (Vec<Value>, Vec<f64>) {
+    if envelope.is_empty() || !per_second.is_finite() || per_second <= 0.0 {
+        return (Vec::new(), Vec::new());
+    }
+    let threshold = 10f64.powf(threshold_db / 20.0);
+    let mut silences = Vec::new();
+    let mut start: Option<usize> = None;
+    for (idx, &amp) in envelope.iter().enumerate() {
+        if amp < threshold {
+            if start.is_none() {
+                start = Some(idx);
+            }
+        } else if let Some(s) = start.take() {
+            push_silence(&mut silences, s, idx, per_second, min_silence, padding);
+        }
+    }
+    if let Some(s) = start {
+        push_silence(
+            &mut silences,
+            s,
+            envelope.len(),
+            per_second,
+            min_silence,
+            padding,
+        );
+    }
+
+    let mut beats = Vec::new();
+    if envelope.len() >= 3 {
+        let mut flux = Vec::with_capacity(envelope.len() - 1);
+        for i in 1..envelope.len() {
+            let e_prev = envelope[i - 1] * envelope[i - 1];
+            let e_cur = envelope[i] * envelope[i];
+            flux.push((e_cur - e_prev).max(0.0));
+        }
+        let mean_flux: f64 = flux.iter().sum::<f64>() / flux.len() as f64;
+        let beat_thresh = (mean_flux * 2.5).max(1e-4);
+        let mut last_beat = -min_beat_interval;
+        for (i, &val) in flux.iter().enumerate() {
+            let t = (i + 1) as f64 / per_second;
+            if val > beat_thresh && t - last_beat >= min_beat_interval {
+                beats.push((t * 1000.0).round() / 1000.0);
+                last_beat = t;
+            }
+        }
+    }
+    (silences, beats)
+}
+
+fn push_silence(
+    out: &mut Vec<Value>,
+    start_idx: usize,
+    end_idx: usize,
+    per_second: f64,
+    min_silence: f64,
+    padding: f64,
+) {
+    let raw_start = start_idx as f64 / per_second;
+    let raw_end = end_idx as f64 / per_second;
+    if raw_end - raw_start < min_silence {
+        return;
+    }
+    let start = raw_start + padding;
+    let end = raw_end - padding;
+    if end > start {
+        let r = |v: f64| (v * 1000.0).round() / 1000.0;
+        out.push(json!({
+            "start": r(start),
+            "end": r(end),
+            "duration": r(end - start),
+        }));
+    }
+}
+
+fn audio_analyze(mut arguments: Value, backend: &mut dyn Backend) -> Result<Outcome, ApiError> {
+    let invalid = |why: &str| ApiError::invalid(format!("invalid arguments: {why}"));
+    let fields = arguments
+        .as_object_mut()
+        .ok_or_else(|| invalid("the arguments are an object"))?;
+    let opt_num = |fields: &mut Map<String, Value>, key: &str, default: f64| -> Result<f64, ApiError> {
+        match fields.remove(key) {
+            None | Some(Value::Null) => Ok(default),
+            Some(v) => v
+                .as_f64()
+                .filter(|n| n.is_finite())
+                .ok_or_else(|| invalid(&format!("`{key}` must be a finite number"))),
+        }
+    };
+    let threshold_db = opt_num(fields, "thresholdDb", -35.0)?.min(0.0);
+    let min_silence = opt_num(fields, "minSilenceSeconds", 0.35)?.max(0.05);
+    let padding = opt_num(fields, "paddingSeconds", 0.06)?.max(0.0);
+    let min_beat = opt_num(fields, "minBeatIntervalSeconds", 0.25)?.max(0.05);
+    let per_second = opt_num(fields, "perSecond", 40.0)?.clamp(1.0, 100.0);
+    let mut peak_req = Map::new();
+    let file = fields
+        .remove("file")
+        .ok_or_else(|| invalid("missing field `file`"))?;
+    peak_req.insert("file".to_owned(), file.clone());
+    if let Some(path) = fields.remove("path").filter(|v| !v.is_null()) {
+        peak_req.insert("path".to_owned(), path);
+    }
+    if let Some(stream) = fields.remove("stream").filter(|v| !v.is_null()) {
+        peak_req.insert("stream".to_owned(), stream);
+    }
+    peak_req.insert("perSecond".to_owned(), json!(per_second as f32));
+    if let Some(unknown) = fields.keys().next() {
+        return Err(invalid(&format!("unknown field `{unknown}`")));
+    }
+
+    let peaks = backend.call(request("media.peaks", Value::Object(peak_req))?)?;
+    let min_arr = peaks["min"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let max_arr = peaks["max"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let rate = peaks["perSecond"].as_f64().unwrap_or(per_second);
+    let len = min_arr.len().min(max_arr.len());
+    let mut envelope = Vec::with_capacity(len);
+    for i in 0..len {
+        let lo = min_arr[i].as_f64().unwrap_or(0.0).abs();
+        let hi = max_arr[i].as_f64().unwrap_or(0.0).abs();
+        envelope.push(lo.max(hi));
+    }
+    let (silences, beats) = detect_from_peaks(
+        &envelope,
+        rate,
+        threshold_db,
+        min_silence,
+        padding,
+        min_beat,
+    );
+    Ok(Outcome::json(json!({
+        "file": file,
+        "duration": ((len as f64 / rate.max(1e-6)) * 1000.0).round() / 1000.0,
+        "perSecond": (rate * 100.0).round() / 100.0,
+        "silences": silences,
+        "beats": beats,
+    })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1155,6 +1525,66 @@ mod tests {
             ("export_wait", json!({ "job": "j1", "timeoutSeconds": 5 })),
             ("export_cancel", json!({ "job": "j1" })),
             (
+                "captions_transcribe",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "model": "tiny.en" }),
+            ),
+            (
+                "captions_place",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "segments": [{ "start": 0.0, "end": 1.0, "text": "Hi" }] }),
+            ),
+            ("captions_styles", json!({})),
+            (
+                "captions_import",
+                json!({ "path": "/tmp/Cut", "file": "/tmp/sub.srt" }),
+            ),
+            ("captions_list", json!({ "path": "/tmp/Cut" })),
+            (
+                "captions_edit",
+                json!({ "path": "/tmp/Cut", "edits": [] }),
+            ),
+            ("captions_cancel", json!({ "job": "j1" })),
+            ("models_list", json!({})),
+            (
+                "models_download",
+                json!({ "kind": "transcriber", "id": "tiny.en" }),
+            ),
+            (
+                "models_delete",
+                json!({ "kind": "transcriber", "id": "tiny.en" }),
+            ),
+            (
+                "speech_speak",
+                json!({ "path": "/tmp/Cut", "text": "Hello", "model": "kokoro", "voice": 0 }),
+            ),
+            ("speech_cancel", json!({ "job": "j1" })),
+            (
+                "clip_freeze",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "time": 1.0, "duration": 1.0 }),
+            ),
+            (
+                "clip_replace",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "file": "/tmp/b.mp4" }),
+            ),
+            (
+                "clip_reverse",
+                json!({ "path": "/tmp/Cut", "clipId": "c1" }),
+            ),
+            (
+                "clip_use_reversed",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "file": "/tmp/rev.mp4", "sourceStart": 0.0, "covered": 2.0 }),
+            ),
+            ("reverse_cancel", json!({ "job": "j1" })),
+            ("media_peaks", json!({ "file": "/tmp/a.mp4" })),
+            (
+                "media_filmstrip",
+                json!({ "file": "/tmp/a.mp4", "count": 6, "height": 90 }),
+            ),
+            ("audio_analyze", json!({ "file": "/tmp/a.mp4" })),
+            (
+                "template_save",
+                json!({ "path": "/tmp/Cut", "name": "MyTemplate" }),
+            ),
+            (
                 "preview_frame",
                 json!({ "path": "/tmp/Cut", "time": 1.5, "width": 320, "height": 180 }),
             ),
@@ -1199,7 +1629,9 @@ mod tests {
             let (tool, schema) = toolbox.find(name).unwrap_or_else(|| panic!("no {name}"));
             check(schema, &sample, schema, name).unwrap_or_else(|why| panic!("{why}"));
             let built = match tool.action {
-                Action::Method { method, .. } => request(method, sample.clone()),
+                Action::Method { method, .. } | Action::CompactMethod { method, .. } => {
+                    request(method, sample.clone())
+                }
                 Action::Command { op } => edit(op, sample.clone()),
                 Action::Version => request("version", sample.clone()),
                 Action::TimelineRead => request("project.get", sample.clone()),
@@ -1212,6 +1644,14 @@ mod tests {
                     request("export.status", sample)
                 }
                 Action::PreviewFrame => request("preview.frame", sample.clone()),
+                Action::MediaFilmstrip => request("media.filmstrip", sample.clone()),
+                Action::AudioAnalyze => {
+                    let mut req = json!({ "file": sample["file"] });
+                    if let Some(p) = sample.get("path") {
+                        req["path"] = p.clone();
+                    }
+                    request("media.peaks", req)
+                }
                 Action::Mask => mask(sample.clone()),
             };
             let built = built.unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1353,5 +1793,23 @@ mod tests {
             ]);
             assert_eq!(figures(&heard), [99.9, 100.0], "{ended}");
         }
+    }
+
+    #[test]
+    fn audio_analyze_detects_silences_and_beats_from_peaks() {
+        // 40 slices/s: 0.5s loud, 1.0s silent, 0.5s loud (beat impulse at 1.5s)
+        let mut env = vec![0.0_f64; 80];
+        for sample in &mut env[..20] {
+            *sample = 0.8;
+        }
+        for sample in &mut env[60..] {
+            *sample = 0.9;
+        }
+        let (silences, beats) = detect_from_peaks(&env, 40.0, -35.0, 0.35, 0.05, 0.25);
+        assert_eq!(silences.len(), 1, "{silences:?}");
+        assert!((silences[0]["start"].as_f64().unwrap() - 0.55).abs() < 0.05);
+        assert!((silences[0]["end"].as_f64().unwrap() - 1.45).abs() < 0.05);
+        assert!(beats.iter().any(|&t| (t - 1.5).abs() < 0.06), "{beats:?}");
+        assert_eq!(detect_from_peaks(&[], 40.0, -35.0, 0.35, 0.05, 0.25), (vec![], vec![]));
     }
 }

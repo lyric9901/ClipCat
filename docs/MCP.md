@@ -1,75 +1,152 @@
-# Concat for AI agents (MCP)
+# ClipCat / Concat for AI agents (MCP)
 
-Concat ships an [MCP](https://modelcontextprotocol.io) server inside the app. An agent - Claude Code, Claude Desktop, or any other MCP client - starts it as `concat --mcp` and can then create projects, import media, cut, add titles and captions, keyframe, apply effects, look at frames and export, with the same edit commands the window uses. Nothing extra to install.
+ClipCat ships a built-in [MCP](https://modelcontextprotocol.io) server inside the desktop binary (`clipcat.exe --mcp`). Any MCP client — Antigravity CLI, Claude Code, Claude Desktop, Codex CLI, Cursor, or VS Code — can connect over stdio to create projects, probe/import media, cut, keyframe, apply effects/transitions/masks, render composited preview frames, and export.
+
+For prompt templates and a strict high-end editing workflow, see [AI_VIDEO_EDITOR_GUIDE.md](AI_VIDEO_EDITOR_GUIDE.md).
 
 ## Set it up
 
-Point your client at the Concat binary with the one argument `--mcp`.
+Point your MCP client at the ClipCat binary with `["--mcp", "auto"]` (`auto` tries the running window first when **Settings > Automation > Scripts and apps** is enabled, then falls back to headless mode).
 
-| System | Command |
+| System | Binary path |
 | --- | --- |
-| macOS | `/Applications/Concat.app/Contents/MacOS/concat` |
-| Windows (installed for you) | `%LOCALAPPDATA%\Programs\Concat\concat.exe` |
-| Windows (installed for everyone, or the .msi) | `C:\Program Files\Concat\concat.exe` |
-| Linux (.deb, .rpm, Arch) | `/usr/bin/concat` |
+| Windows (local repo build) | `<repo>\clipcat.exe` |
+| Windows (installed for user) | `%LOCALAPPDATA%\Programs\ClipCat\clipcat.exe` (or `Concat\concat.exe`) |
+| Windows (installed for everyone / `.msi`) | `C:\Program Files\ClipCat\clipcat.exe` (or `Concat\concat.exe`) |
+| macOS | `/Applications/ClipCat.app/Contents/MacOS/clipcat` (or `Concat.app/Contents/MacOS/concat`) |
+| Linux (`.deb`, `.rpm`, Arch) | `/usr/bin/clipcat` (or `/usr/bin/concat`) |
 | Linux (AppImage) | the `.AppImage` file itself |
 
-**Claude Code:**
+### Antigravity CLI (`~/.gemini/config/mcp_config.json`)
 
-```sh
-claude mcp add concat -- /Applications/Concat.app/Contents/MacOS/concat --mcp
-```
-
-**Claude Desktop** (Settings > Developer > Edit Config, `claude_desktop_config.json`), and most other clients, which take the same shape:
+Add under `mcpServers`:
 
 ```json
 {
   "mcpServers": {
-    "concat": {
-      "command": "/Applications/Concat.app/Contents/MacOS/concat",
-      "args": ["--mcp"]
+    "clipcat": {
+      "command": "C:\\path\\to\\clipcat.exe",
+      "args": ["--mcp", "auto"]
     }
   }
 }
 ```
 
-On Windows, write the path with doubled backslashes in JSON: `"C:\\Program Files\\Concat\\concat.exe"`.
+### Claude Code
 
-## How it reaches Concat
+```sh
+claude mcp add clipcat -- "C:\path\to\clipcat.exe" --mcp auto
+```
 
-`concat --mcp` works one of two ways, and the `concat_version` tool says which (`mcp.mode`):
+### Claude Desktop (`claude_desktop_config.json`)
 
-- **Through the window** (`window`). When Concat is open with **Settings > Automation > Scripts and apps** on, the window writes where its server is, and its token, to `automation.json` in Concat's config folder (readable only by you). The MCP server finds it and goes through the window's server. This is the safer way while you are editing: the agent cannot open the project you have on screen and save over it, and exports take turns with yours.
-- **On its own** (`headless`). Otherwise the MCP server runs Concat's engine itself, with no window. Nothing has to be open. Every Concat process locks the project folders it has open (`concat.lock`, let go on close or when the process dies), so a project open in the window is refused here with a note to turn on Automation and use `--mcp window`, and the window refuses a project an agent has open.
+```json
+{
+  "mcpServers": {
+    "clipcat": {
+      "command": "C:\\path\\to\\clipcat.exe",
+      "args": ["--mcp", "auto"]
+    }
+  }
+}
+```
 
-Choose explicitly with `--mcp window` (fail rather than run on its own) or `--mcp headless`; the default is `--mcp auto`. To reach a server elsewhere, set `CONCAT_API_ADDRESS` (e.g. `127.0.0.1:7420`) and `CONCAT_API_TOKEN` in the client's `env` for the server.
+### Codex CLI (`~/.codex/config.toml`)
 
-Either way the agent writes files - projects, exports, frames - only under your home folder. Set `CONCAT_MCP_ROOTS` (a path list, `:`-separated, `;` on Windows) to allow other folders in headless mode.
+```toml
+[mcp_servers.clipcat]
+command = "C:\\path\\to\\clipcat.exe"
+args = ["--mcp", "auto"]
+```
 
-The agent edits projects of its own; it does not edit the project open in the window while you watch. That ("live mode") is planned in [#337](https://github.com/jub0t/Concat/issues/337).
+### Cursor (`~/.cursor/mcp.json`)
 
-## What the agent can do
+```json
+{
+  "mcpServers": {
+    "clipcat": {
+      "command": "C:\\path\\to\\clipcat.exe",
+      "args": ["--mcp", "auto"]
+    }
+  }
+}
+```
 
-Tools are named for what they do, and their argument schemas are generated from the Concat API's own types, so they carry the same limits and descriptions the engine does.
+### VS Code / GitHub Copilot (`.vscode/mcp.json`)
+
+```json
+{
+  "servers": {
+    "clipcat": {
+      "type": "stdio",
+      "command": "C:\\path\\to\\clipcat.exe",
+      "args": ["--mcp", "auto"]
+    }
+  }
+}
+```
+
+On Windows JSON, always double backslashes (`\\`). Restart the MCP client after editing its config.
+
+## How it reaches ClipCat
+
+`clipcat.exe --mcp` supports three modes, reported by `concat_version` (`mcp.mode`):
+
+- **`window`** (`--mcp window`): connects to the open window's JSON-RPC server (**Settings > Automation > Scripts and apps**) using `automation.json` in the app config folder. Safer while editing in the GUI: it shares the window's open-project registry and single export slot.
+- **`headless`** (`--mcp headless`): runs the engine directly inside the MCP subprocess with no window needed. Uses project folder locks (`concat.lock`) so a project open in the window is refused.
+- **`auto`** (`--mcp auto`, default): uses `window` when reachable, else falls back to `headless`.
+
+To target a remote/custom local socket explicitly, set `CONCAT_API_ADDRESS` (default port `127.0.0.1:7420`, or whatever **Settings > Automation** shows) and `CONCAT_API_TOKEN` in the client's `env`. Source v0.2.14 also accepts `CLIPCAT_API_ADDRESS` and `CLIPCAT_API_TOKEN`.
+
+### Write boundaries (security)
+
+By default, agents can write files (projects, exports, preview PNGs) **only under the user home directory** (`C:\Users\<user>` on Windows). Attempts outside it are refused.
+
+If you explicitly want to allow additional directories, set `CONCAT_MCP_ROOTS` (or `CLIPCAT_MCP_ROOTS` in v0.2.14+) as a `;`-separated list on Windows (`:` on macOS/Linux) in that client's `env` block. Keep it restricted to home unless you specifically want broader write access.
+
+> **Note:** In current builds, the agent edits its own project folders; editing the project currently open on screen ("live mode", upstream issue #337) is not yet implemented.
+
+## Tools
+
+Tool argument schemas are generated directly from `clipcat-api`'s Rust types via `schemars`, so limits, ranges, and refusals match the engine.
+
+Verified counts:
+- **Standalone lightweight server `clipcat-mcp.exe` (v0.2.15, stripped release):** **71 tools**, **158+** built-in effects/filters/audio/transitions/generators (zero Slint/Skia GUI overhead). Takes `[auto|window|headless]` directly (no `--mcp` flag). Note: crate source dirs remain `src/crates/concat-*` on `update/v0.2.15` for cleaner upstream syncs; built binary is staged as `clipcat-mcp.exe`.
+- **Shipped GUI binary `clipcat.exe` (v0.2.9):** 45 tools, 54 `edit_apply` commands, 128 built-in effects. Takes `["--mcp", "auto|window|headless"]`.
 
 | Area | Tools |
 | --- | --- |
 | Projects | `project_list`, `project_create`, `project_open`, `project_save`, `project_close`, `project_set_video` |
-| Reading | `timeline_read` (compact: lanes, clips in time order, media, ids), `project_get` (everything), `concat_version` |
-| Media | `media_probe`, `media_import` |
-| Editing | `clip_add`, `clips_add_sequence`, `clip_trim`, `clips_split`, `clips_move`, `clips_move_to_new_lane`, `clips_remove`, `clip_update`, `clip_transform`, `clip_speed`, `clip_frame`, `track_add`, `timeline_linkage` |
-| Picture | `clip_masks`, `mask_key_set`, `clip_stabilize`, `timeline_background` |
-| Titles and captions | `title_add`, `shapes_list` (the Stickers cards and the style each places), `title_style_words` (some words in another colour, weight, size...), `title_clear_word_styles`, `captions_add` (on a caption lane of their own; restyle them all with `edit_apply` and `setCaptionLook`) |
+| Reading | `timeline_read`, `project_get`, `concat_version` |
+| Media & analysis | `media_probe`, `media_import`, `media_peaks` (0.2.14+), `media_filmstrip` (PNG contact sheet, 0.2.14+), `audio_analyze` (silence & beat detection, 0.2.14+) |
+| Editing | `clip_add`, `clips_add_sequence`, `clip_trim`, `clips_split`, `clips_move`, `clips_move_to_new_lane` (0.2.14+), `clips_remove`, `clip_update`, `clip_transform`, `clip_speed`, `clip_frame`, `clip_freeze` (0.2.14+), `clip_replace` (0.2.14+), `clip_reverse` (0.2.14+), `clip_use_reversed` (0.2.14+), `reverse_cancel` (0.2.14+), `track_add`, `timeline_linkage` |
+| Picture | `clip_mask` (0.2.9) / `clip_masks` (0.2.14+), `mask_key_set` (0.2.14+), `clip_stabilize`, `timeline_background` |
+| Titles & auto-captions | `title_add`, `shapes_list` (0.2.14+), `title_style_words`, `title_clear_word_styles`, `captions_add`, `captions_transcribe` (0.2.14+), `captions_place` (0.2.14+), `captions_styles` (0.2.14+), `captions_import` (0.2.14+), `captions_list` (0.2.14+), `captions_edit` (0.2.14+), `captions_cancel` (0.2.14+) |
+| AI voiceover & models | `models_list` (0.2.14+), `models_download` (0.2.14+), `models_delete` (0.2.14+), `speech_speak` (0.2.14+), `speech_cancel` (0.2.14+) |
 | Keyframes and effects | `keyframe_set`, `keyframe_clear`, `effects_list`, `effect_layer_add`, `effect_key_set` |
-| Anything else | `edit_apply` (any edit command, or a batch of them as one undo step), `edit_undo`, `edit_redo` |
-| Templates | `template_list`, `template_instantiate` |
-| Export | `export_start`, `export_status`, `export_wait` (with progress), `export_cancel` |
-| Looking | `preview_frame` (the composited frame as an image), `project_cover` (the project's cover as a PNG), `clips_bounds` (where each title and shape is drawn) |
+| Anything else | `edit_apply` (any engine `op`, including atomic `batch`), `edit_undo`, `edit_redo` |
+| Templates | `template_list`, `template_instantiate`, `template_save` (0.2.14+) |
+| Export & jobs | `export_start`, `export_status`, `export_wait` (polls any running job incl. captions/speech/reverse/download with outputs), `export_cancel` |
+| Looking | `preview_frame` (returns composited PNG image or writes file), `project_cover` (0.2.14+), `clips_bounds` (0.2.14+) |
 
-Edits stay in memory until `project_save`, as in the window. Times are seconds; a keyframe's position is a fraction of its clip (0 to 1); sizes and offsets are fractions of the frame.
+Edits stay in memory until `project_save`. Times are seconds; keyframe `at` is a fraction of the clip (`0` to `1`); sizes and offsets are fractions of the frame.
+
+## High-end ops via `edit_apply` (already in v0.2.9)
+
+Even when no dedicated top-level tool exists yet, `edit_apply` accepts all 54 commands (check `tools/list` schema for exact fields):
+
+- **Atomic multi-step edits:** `batch`
+- **Speed ramps & time:** `setClipSpeedCurve`, `freezeFrame`, `setClipSpeed`
+- **VFX / AI picture:** `setClipCutout`, `addCutoutStroke`, `setClipStabilize`, `setClipEnhanced`
+- **Transitions & shapes:** `addTransitionClip`, `addShapeClip`, `addLayerClip`
+- **Timeline / track / clip structure:** `mergeClips`, `consolidateClips`, `replaceClipMedia`, `detachAudio`, `reattachAudio`, `addTrack`, `removeTrack`, `setTrackFlag`, `addTimeline`, `removeTimeline`, `renameTimeline`, `selectTimeline`, `moveTimeline`
+- **Cleanup / metadata:** `clearClipKeys`, `clearEffectKeys`, `addFont`, `removeFont`, `updateMediaPath`, `setMediaColorRange`
+
+## Not yet implemented (roadmap)
+
+- Live window editing (`#337`): editing the project currently open in the GUI window while watching (requires GUI-side command bridge and full `clipcat.exe` Slint rebuild)
+- `project.document` raw dump tool (use `project_get` or `timeline_read` instead)
 
 ## Protocol
 
-MCP over stdio, newline-delimited JSON-RPC 2.0. Both protocol eras are served: the `initialize` handshake (2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05) and the per-request `_meta` of 2026-07-28 with `server/discover`. `ping`, `tools/list`, `tools/call`, progress notifications for `export_wait`, and `notifications/cancelled` are supported. Standard output carries only protocol; the server logs to standard error.
-
-For scripts that do not speak MCP, the same API is served as JSON-RPC lines on a socket from Settings > Automation; see [the developer docs](https://concatapp.com/docs).
+MCP over stdio, newline-delimited JSON-RPC 2.0. Serves both handshake-era MCP (`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`) and modern `2026-07-28` (`server/discover` and per-request `_meta`). Supports `ping`, `tools/list`, `tools/call`, `notifications/progress` on `export_wait`, and `notifications/cancelled`. Stdout carries only protocol; logs go to stderr.

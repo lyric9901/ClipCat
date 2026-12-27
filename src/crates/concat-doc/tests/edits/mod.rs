@@ -507,7 +507,10 @@ pub fn run(draft: &mut Draft<Model>, op: &Op) {
             let id: SequenceId = draft.mint().unwrap();
             draft
                 .sequences
-                .insert(id, Sequence::new("Another", concat_doc::model::Frame::hd()))
+                .insert(
+                    id,
+                    Sequence::new("Another", concat_doc::model::Frame::hd()),
+                )
                 .unwrap();
             draft.view.tabs.push(id);
             let lane: LaneId = draft.mint().unwrap();
@@ -983,7 +986,10 @@ pub fn start() -> Document<Model> {
         let second: SequenceId = draft.mint().unwrap();
         draft
             .sequences
-            .insert(second, Sequence::new("Two", concat_doc::model::Frame::hd()))
+            .insert(
+                second,
+                Sequence::new("Two", concat_doc::model::Frame::hd()),
+            )
             .unwrap();
         draft.view.tabs.push(second);
         let lane: LaneId = draft.mint().unwrap();

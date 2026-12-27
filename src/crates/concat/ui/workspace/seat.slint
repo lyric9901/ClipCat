@@ -256,6 +256,29 @@ export component Seat inherits Rectangle {
                 }
             }
             source-closed => { SourcePreview.closed(); }
+            mark-in => {
+                if (SourcePreview.open) {
+                    SourcePreview.set-mark-in();
+                } else {
+                    Editor.shortcut("mark-in");
+                }
+            }
+            mark-out => {
+                if (SourcePreview.open) {
+                    SourcePreview.set-mark-out();
+                } else {
+                    Editor.shortcut("mark-out");
+                }
+            }
+            clear-marks => {
+                if (SourcePreview.open) {
+                    SourcePreview.clear-marks();
+                } else {
+                    Editor.shortcut("clear-marks");
+                }
+            }
+            insert-edit => { SourcePreview.insert-edit(); }
+            overwrite-edit => { SourcePreview.overwrite-edit(); }
             ratio-changed(index) => { Editor.ratio-changed(index); }
             quality-changed(index) => { Editor.quality-changed(index); }
             stage-pressed(x, y, additive) => {
@@ -452,6 +475,8 @@ export component Seat inherits Rectangle {
             record-level: Editor.record-level;
             reversible: Editor.reversible;
             playhead: Editor.playhead;
+            mark-in: Editor.timeline-mark-in;
+            mark-out: Editor.timeline-mark-out;
             frame-rate: Editor.frame-rate;
             scroll-left: Editor.scroll-left;
             seconds-per-pixel: Editor.seconds-per-pixel;

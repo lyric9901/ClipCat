@@ -8,11 +8,11 @@ mod common;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use common::{Book, BookId, Broken, Library, ShelfId, WINDOW, book, shelf};
 use concat_doc::{
     AnyId, ChangeSet, Changed, Document, Draft, Mint, MintError, PATH_BYTES, Rejected, Replaced,
     Revision, StalePlan, Table, TableChanges, TableError, TypedId, Writer,
 };
+use common::{Book, BookId, Broken, Library, ShelfId, WINDOW, book, shelf};
 use proptest::prelude::*;
 
 /// A library with two shelves and three books, as one commit.

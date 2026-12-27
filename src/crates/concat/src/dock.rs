@@ -317,6 +317,131 @@ pub fn default_dock() -> Dock {
     }
 }
 
+/// The 6 workspaces inspired by Premiere Pro and DaVinci Resolve.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WorkspacePreset {
+    /// Premiere Pro-style editing: Library left, Program monitor center, Inspector right, Timeline bottom.
+    Editing,
+    /// DaVinci Resolve-style color grading: Preview center-top, Inspector right, Timeline bottom.
+    Color,
+    /// Fairlight DAW-style audio: Preview & Media top, wide multi-track Timeline bottom.
+    Audio,
+    /// Motion graphics: Preview & Inspector top, Keyframes dopesheet & graph editor full bottom.
+    MotionGraphics,
+    /// Dedicated effects & transitions laboratory: Wide effects catalogue left, Preview center, Inspector right.
+    Effects,
+    /// User-customized workspace preset.
+    Custom,
+}
+
+impl WorkspacePreset {
+    /// All 6 workspace presets.
+    pub const ALL: [Self; 6] = [
+        Self::Editing,
+        Self::Color,
+        Self::Audio,
+        Self::MotionGraphics,
+        Self::Effects,
+        Self::Custom,
+    ];
+
+    /// Static string identifier of the workspace preset.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Editing => "editing",
+            Self::Color => "color",
+            Self::Audio => "audio",
+            Self::MotionGraphics => "motion-graphics",
+            Self::Effects => "effects",
+            Self::Custom => "custom",
+        }
+    }
+
+    /// Display label in English.
+    pub const fn display_name(&self) -> &'static str {
+        match self {
+            Self::Editing => "Editing",
+            Self::Color => "Color",
+            Self::Audio => "Audio",
+            Self::MotionGraphics => "Motion Graphics",
+            Self::Effects => "Effects",
+            Self::Custom => "Custom",
+        }
+    }
+
+    /// Parses workspace preset from string.
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "editing" | "edit" => Some(Self::Editing),
+            "color" | "grading" => Some(Self::Color),
+            "audio" | "sound" => Some(Self::Audio),
+            "motion-graphics" | "motion" | "motiongraphics" | "keyframes" => {
+                Some(Self::MotionGraphics)
+            }
+            "effects" | "vfx" => Some(Self::Effects),
+            "custom" | "user" => Some(Self::Custom),
+            _ => None,
+        }
+    }
+
+    /// Generates the dock layout tree for this workspace preset.
+    pub fn dock(&self) -> Dock {
+        match self {
+            Self::Custom | Self::Editing => default_dock(),
+            Self::Color => Dock::Split {
+                columns: false,
+                ratio: 0.65,
+                first: Box::new(Dock::Split {
+                    columns: true,
+                    ratio: 0.65,
+                    first: Dock::leaf(PaneKind::Preview),
+                    second: Dock::leaf(PaneKind::Inspector),
+                }),
+                second: Dock::leaf(PaneKind::Timeline),
+            },
+            Self::Audio => Dock::Split {
+                columns: false,
+                ratio: 0.45,
+                first: Box::new(Dock::Split {
+                    columns: true,
+                    ratio: 0.35,
+                    first: Dock::leaf(PaneKind::Media),
+                    second: Dock::leaf(PaneKind::Preview),
+                }),
+                second: Dock::leaf(PaneKind::Timeline),
+            },
+            Self::MotionGraphics => Dock::Split {
+                columns: false,
+                ratio: 0.50,
+                first: Box::new(Dock::Split {
+                    columns: true,
+                    ratio: 0.60,
+                    first: Dock::leaf(PaneKind::Preview),
+                    second: Dock::leaf(PaneKind::Inspector),
+                }),
+                second: Dock::leaf(PaneKind::Keyframes),
+            },
+            Self::Effects => Dock::Split {
+                columns: true,
+                ratio: 0.40,
+                first: Dock::leaf(PaneKind::Media),
+                second: Box::new(Dock::Split {
+                    columns: false,
+                    ratio: 0.65,
+                    first: Box::new(Dock::Split {
+                        columns: true,
+                        ratio: 0.60,
+                        first: Dock::leaf(PaneKind::Preview),
+                        second: Dock::leaf(PaneKind::Inspector),
+                    }),
+                    second: Dock::leaf(PaneKind::Timeline),
+                }),
+            },
+        }
+    }
+}
+
 /// A dock as the settings file keeps it between runs: the same tree, with
 /// each view by name, so a view renamed or added later fails one layout
 /// and never the whole file.
@@ -531,5 +656,18 @@ mod saved_tests {
             panic!("a split reads as a split");
         };
         assert!(ratio >= 0.05);
+    }
+
+    #[test]
+    fn workspace_presets_layout_and_roundtrip() {
+        assert_eq!(WorkspacePreset::ALL.len(), 6);
+        for preset in WorkspacePreset::ALL {
+            assert_eq!(WorkspacePreset::parse(preset.as_str()), Some(preset));
+            assert!(!preset.display_name().is_empty());
+            let dock = preset.dock();
+            let saved = dock.to_saved();
+            let restored = Dock::from_saved(&saved).expect("preset dock roundtrips");
+            assert_eq!(restored.to_saved(), saved);
+        }
     }
 }

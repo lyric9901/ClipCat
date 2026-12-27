@@ -462,6 +462,123 @@ impl TimeRange {
     }
 }
 
+/// Playback speed and direction for J-K-L transport shuttle.
+///
+/// Supports standard NLE variable speeds:
+/// - Forward: 1x, 2x, 4x, 8x
+/// - Reverse: -1x, -2x, -4x, -8x
+/// - Paused: 0x
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+pub struct ShuttleSpeed {
+    speed_x100: i16,
+}
+
+impl ShuttleSpeed {
+    /// Paused / stopped playback (0x).
+    pub const STOPPED: Self = Self { speed_x100: 0 };
+    /// Normal forward speed (1x).
+    pub const FORWARD_1X: Self = Self { speed_x100: 100 };
+    /// Double forward speed (2x).
+    pub const FORWARD_2X: Self = Self { speed_x100: 200 };
+    /// Quadruple forward speed (4x).
+    pub const FORWARD_4X: Self = Self { speed_x100: 400 };
+    /// Maximum forward shuttle speed (8x).
+    pub const FORWARD_8X: Self = Self { speed_x100: 800 };
+    /// Normal reverse speed (-1x).
+    pub const REVERSE_1X: Self = Self { speed_x100: -100 };
+    /// Double reverse speed (-2x).
+    pub const REVERSE_2X: Self = Self { speed_x100: -200 };
+    /// Quadruple reverse speed (-4x).
+    pub const REVERSE_4X: Self = Self { speed_x100: -400 };
+    /// Maximum reverse shuttle speed (-8x).
+    pub const REVERSE_8X: Self = Self { speed_x100: -800 };
+
+    /// Creates a shuttle speed from an arbitrary floating-point multiplier.
+    pub const fn from_multiplier(multiplier: f64) -> Self {
+        let x100 = (multiplier * 100.0) as i16;
+        Self { speed_x100: x100 }
+    }
+
+    /// Speed multiplier as `f64`.
+    pub const fn multiplier(self) -> f64 {
+        self.speed_x100 as f64 / 100.0
+    }
+
+    /// Speed multiplier as `f32`.
+    pub const fn multiplier_f32(self) -> f32 {
+        self.speed_x100 as f32 / 100.0
+    }
+
+    /// Whether playback is stopped (paused).
+    pub const fn is_stopped(self) -> bool {
+        self.speed_x100 == 0
+    }
+
+    /// Whether playback is moving forward or backward.
+    pub const fn is_playing(self) -> bool {
+        self.speed_x100 != 0
+    }
+
+    /// Whether playback is moving forward.
+    pub const fn is_forward(self) -> bool {
+        self.speed_x100 > 0
+    }
+
+    /// Whether playback is moving backward.
+    pub const fn is_reverse(self) -> bool {
+        self.speed_x100 < 0
+    }
+
+    /// Advances the shuttle forward (L key).
+    pub fn step_forward(self) -> Self {
+        match self.speed_x100 {
+            s if s <= -800 => Self::REVERSE_4X,
+            s if s <= -400 => Self::REVERSE_2X,
+            s if s <= -200 => Self::REVERSE_1X,
+            s if s < 0 => Self::FORWARD_1X,
+            0 => Self::FORWARD_1X,
+            s if s < 200 => Self::FORWARD_2X,
+            s if s < 400 => Self::FORWARD_4X,
+            _ => Self::FORWARD_8X,
+        }
+    }
+
+    /// Steps the shuttle in reverse (J key).
+    pub fn step_reverse(self) -> Self {
+        match self.speed_x100 {
+            s if s >= 800 => Self::FORWARD_4X,
+            s if s >= 400 => Self::FORWARD_2X,
+            s if s >= 200 => Self::FORWARD_1X,
+            s if s > 0 => Self::REVERSE_1X,
+            0 => Self::REVERSE_1X,
+            s if s > -200 => Self::REVERSE_2X,
+            s if s > -400 => Self::REVERSE_4X,
+            _ => Self::REVERSE_8X,
+        }
+    }
+
+    /// Stops shuttle playback (K key).
+    pub const fn stop() -> Self {
+        Self::STOPPED
+    }
+
+    /// Display label for status notifications.
+    pub const fn label(self) -> &'static str {
+        match self.speed_x100 {
+            800 => "8x",
+            400 => "4x",
+            200 => "2x",
+            100 => "1x",
+            0 => "Paused",
+            -100 => "-1x",
+            -200 => "-2x",
+            -400 => "-4x",
+            -800 => "-8x",
+            _ => "Variable",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -589,5 +706,52 @@ mod tests {
         let b = TimeRange::new(Rational::from_int(2), Rational::from_int(2));
         assert!(!a.overlaps(b));
         assert!(a.overlaps(TimeRange::new(Rational::ONE, Rational::from_int(2))));
+    }
+
+    #[test]
+    fn shuttle_forward_steps_through_all_speeds_and_clamps_at_8x() {
+        let mut shuttle = ShuttleSpeed::STOPPED;
+        assert_eq!(shuttle.multiplier(), 0.0);
+        assert!(shuttle.is_stopped());
+
+        shuttle = shuttle.step_forward();
+        assert_eq!(shuttle, ShuttleSpeed::FORWARD_1X);
+        assert_eq!(shuttle.label(), "1x");
+
+        shuttle = shuttle.step_forward();
+        assert_eq!(shuttle, ShuttleSpeed::FORWARD_2X);
+
+        shuttle = shuttle.step_forward();
+        assert_eq!(shuttle, ShuttleSpeed::FORWARD_4X);
+
+        shuttle = shuttle.step_forward();
+        assert_eq!(shuttle, ShuttleSpeed::FORWARD_8X);
+
+        shuttle = shuttle.step_forward();
+        assert_eq!(shuttle, ShuttleSpeed::FORWARD_8X, "caps at 8x");
+    }
+
+    #[test]
+    fn shuttle_reverse_steps_and_reversals() {
+        let mut shuttle = ShuttleSpeed::STOPPED;
+        shuttle = shuttle.step_reverse();
+        assert_eq!(shuttle, ShuttleSpeed::REVERSE_1X);
+        shuttle = shuttle.step_reverse();
+        assert_eq!(shuttle, ShuttleSpeed::REVERSE_2X);
+        shuttle = shuttle.step_reverse();
+        assert_eq!(shuttle, ShuttleSpeed::REVERSE_4X);
+        shuttle = shuttle.step_reverse();
+        assert_eq!(shuttle, ShuttleSpeed::REVERSE_8X);
+        assert_eq!(shuttle.step_reverse(), ShuttleSpeed::REVERSE_8X);
+
+        assert_eq!(
+            ShuttleSpeed::FORWARD_4X.step_reverse(),
+            ShuttleSpeed::FORWARD_2X
+        );
+        assert_eq!(ShuttleSpeed::stop(), ShuttleSpeed::STOPPED);
+        assert_eq!(
+            ShuttleSpeed::from_multiplier(-4.0),
+            ShuttleSpeed::REVERSE_4X
+        );
     }
 }

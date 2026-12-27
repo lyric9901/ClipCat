@@ -9,10 +9,10 @@ mod common;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
-use common::{BOUND, BRIEF, Gate, budget, events, hold_wide, next, outcome, over, small};
 use concat_sched::{
     CancelReason, Config, End, Event, Job, JobError, JobState, Lane, Outcome, Refusal, Scheduler,
 };
+use common::{BOUND, BRIEF, Gate, budget, events, hold_wide, next, outcome, over, small};
 
 #[test]
 fn a_shutdown_cancels_what_waits_and_what_runs_and_joins_every_thread() {

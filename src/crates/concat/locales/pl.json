@@ -896,6 +896,8 @@
   "shortcuts.hint": "Kliknij wiersz, a potem naciśnij klawisze, na które ma reagować. Escape anuluje, a kombinacja przypisana innej akcji przechodzi tutaj, zostawiając tamtą akcję bez klawisza, dopóki jej własne Resetuj go nie przywróci. Kilka kombinacji należy do okna i nie można ich przypisać.",
   "shortcuts.nextEdit": "Przejdź do następnego cięcia",
   "shortcuts.pan": "Narzędzie Rączka",
+  "shortcuts.preset": "Układ klawiatury",
+  "shortcuts.presetHint": "Dopasuj skróty z innego oprogramowania do montażu wideo",
   "shortcuts.press": "Naciśnij klawisz…",
   "shortcuts.prevEdit": "Przejdź do poprzedniego cięcia",
   "shortcuts.previewAxis": "Oś podglądu",

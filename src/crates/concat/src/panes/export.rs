@@ -40,6 +40,65 @@ use crate::studio::{AUDIO_BPS, EXPORT_CRF, EXPORT_SHORT_SIDES, RATES, Studio, ho
 use crate::ui::{ExportData, ExportPhase};
 use slint::{ModelRc, SharedString, VecModel};
 
+/// Social media / delivery presets for export.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ExportPreset {
+    Custom,
+    YouTube4k,
+    YouTube1080p,
+    ShortsReelsTikTok,
+    InstagramSquare,
+    AudioOnlyWav,
+}
+
+impl ExportPreset {
+    pub const ALL: &'static [ExportPreset] = &[
+        ExportPreset::Custom,
+        ExportPreset::YouTube4k,
+        ExportPreset::YouTube1080p,
+        ExportPreset::ShortsReelsTikTok,
+        ExportPreset::InstagramSquare,
+        ExportPreset::AudioOnlyWav,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Custom => "Match Sequence / Custom",
+            Self::YouTube4k => "YouTube 4K UHD (3840x2160)",
+            Self::YouTube1080p => "YouTube / Web 1080p (1920x1080)",
+            Self::ShortsReelsTikTok => "YouTube Shorts / TikTok / Reels (1080x1920 9:16)",
+            Self::InstagramSquare => "Instagram Post (1080x1080 1:1)",
+            Self::AudioOnlyWav => "Master Audio (WAV 48kHz 24-bit)",
+        }
+    }
+
+    pub fn dimensions(self, default_w: u32, default_h: u32) -> (u32, u32) {
+        match self {
+            Self::Custom => (default_w, default_h),
+            Self::YouTube4k => (3840, 2160),
+            Self::YouTube1080p => (1920, 1080),
+            Self::ShortsReelsTikTok => (1080, 1920),
+            Self::InstagramSquare => (1080, 1080),
+            Self::AudioOnlyWav => (default_w, default_h),
+        }
+    }
+
+    pub fn target_bitrate_kbps(self) -> Option<u32> {
+        match self {
+            Self::Custom => None,
+            Self::YouTube4k => Some(45_000),
+            Self::YouTube1080p => Some(12_000),
+            Self::ShortsReelsTikTok => Some(12_000),
+            Self::InstagramSquare => Some(8_000),
+            Self::AudioOnlyWav => None,
+        }
+    }
+
+    pub fn is_audio_only(self) -> bool {
+        matches!(self, Self::AudioOnlyWav)
+    }
+}
+
 /// Everything that can happen to the export sheet.
 #[derive(Clone, Debug)]
 pub enum ExportMsg {
@@ -50,6 +109,8 @@ pub enum ExportMsg {
     NameEdited(String),
     RateChanged(i32),
     CodecChanged(i32),
+    PresetChanged(i32),
+    RangeOnlyToggled(bool),
     TenBitChanged(bool),
     /// For an HDR timeline: written HDR (true), or tone-mapped to SDR.
     HdrChanged(bool),
@@ -110,6 +171,10 @@ pub struct ExportPane {
     footage_bpp: Option<f32>,
     /// When the render started, for a real ETA.
     started_at: Option<std::time::Instant>,
+    /// Selected delivery preset.
+    pub preset_index: usize,
+    /// Whether to export only the marked in/out range.
+    pub export_range_only: bool,
 }
 
 impl Default for ExportPane {
@@ -133,6 +198,8 @@ impl Default for ExportPane {
             written_bytes: 0,
             footage_bpp: None,
             started_at: None,
+            preset_index: 0,
+            export_range_only: false,
         }
     }
 }
@@ -169,6 +236,20 @@ impl ExportPane {
                 if writable(concat_media::VideoCodec::ALL[index]) {
                     self.codec = index;
                 }
+            }
+            ExportMsg::PresetChanged(index) => {
+                let idx = (index.max(0) as usize).min(ExportPreset::ALL.len() - 1);
+                self.preset_index = idx;
+                let chosen = ExportPreset::ALL[idx];
+                if let Some(kbps) = chosen.target_bitrate_kbps() {
+                    self.bitrate = kbps;
+                    self.custom = true;
+                } else if chosen == ExportPreset::Custom {
+                    self.custom = false;
+                }
+            }
+            ExportMsg::RangeOnlyToggled(on) => {
+                self.export_range_only = on;
             }
             ExportMsg::TenBitChanged(on) => self.ten_bit = on,
             ExportMsg::HdrChanged(on) => self.sdr = !on,
@@ -417,8 +498,8 @@ impl ExportPane {
     /// The codec the sheet has chosen - HEVC for an HDR file where H.264
     /// was, since H.264 does not carry HDR.
     pub fn codec(&self, studio: &Studio) -> concat_media::VideoCodec {
-        let codec =
-            concat_media::VideoCodec::ALL[self.codec.min(concat_media::VideoCodec::ALL.len() - 1)];
+        let codec = concat_media::VideoCodec::ALL
+            [self.codec.min(concat_media::VideoCodec::ALL.len() - 1)];
         if self.hdr(studio) && codec == concat_media::VideoCodec::H264 {
             concat_media::VideoCodec::Hevc
         } else {
@@ -431,8 +512,8 @@ impl ExportPane {
     /// written in can be written at ten bits here - on a phone it cannot,
     /// and the file is tone-mapped rather than failing.
     pub fn hdr(&self, studio: &Studio) -> bool {
-        let chosen =
-            concat_media::VideoCodec::ALL[self.codec.min(concat_media::VideoCodec::ALL.len() - 1)];
+        let chosen = concat_media::VideoCodec::ALL
+            [self.codec.min(concat_media::VideoCodec::ALL.len() - 1)];
         let deep = match chosen {
             concat_media::VideoCodec::H264 => concat_media::VideoCodec::Hevc,
             codec => codec,
@@ -526,7 +607,15 @@ impl ExportPane {
         // whose window does not answer a touch for five.
         let project = session.document();
         let project_dir = std::path::PathBuf::from(session.path());
-        let (width, height) = self.size(studio);
+        let chosen_preset = ExportPreset::ALL
+            .get(self.preset_index)
+            .copied()
+            .unwrap_or(ExportPreset::Custom);
+        let (base_w, base_h) = self.size(studio);
+        let (width, height) = chosen_preset.dimensions(base_w, base_h);
+        let range = self
+            .export_range_only
+            .then(|| studio.current_timeline_marks());
         let (num, den) = self.rate(studio);
         let titles = std::sync::Arc::clone(&studio.host.titles);
         let monitor = studio.host.monitor.clone();
@@ -569,7 +658,8 @@ impl ExportPane {
                 // titles are painted there too. Where no helper starts - a
                 // sandbox that forbids it - or when CONCAT_EXPORT_IN_PROCESS
                 // is set, the export runs here.
-                if std::env::var_os("CONCAT_EXPORT_IN_PROCESS").is_none()
+                if range.is_none()
+                    && std::env::var_os("CONCAT_EXPORT_IN_PROCESS").is_none()
                     && let Ok(program) = std::env::current_exe()
                 {
                     let apart = concat_host::export_apart::Order::new(
@@ -600,7 +690,8 @@ impl ExportPane {
                     return Err(Halt::Cancelled);
                 };
                 let titles = titles.into_iter().map(|title| title.clip).collect();
-                let mut request = export::request_for(&project, &project_dir, &spec, titles);
+                let mut request =
+                    export::request_for_range(&project, &project_dir, &spec, titles, range);
                 request.width = width;
                 request.height = height;
                 request.rate_num = num;
@@ -950,5 +1041,22 @@ mod tests {
         assert_eq!(ExportPane::rate_name((25, 1)), "25 fps");
         assert_eq!(ExportPane::rate_name((15, 1)), "15 fps");
         assert_eq!(ExportPane::rate_name((12500, 1000)), "12.5 fps");
+    }
+
+    #[test]
+    fn export_presets_dimensions_and_rates() {
+        assert_eq!(ExportPreset::ALL.len(), 6);
+        let youtube_4k = ExportPreset::YouTube4k;
+        assert_eq!(youtube_4k.dimensions(1920, 1080), (3840, 2160));
+        assert_eq!(youtube_4k.target_bitrate_kbps(), Some(45_000));
+        assert!(!youtube_4k.is_audio_only());
+
+        let shorts = ExportPreset::ShortsReelsTikTok;
+        assert_eq!(shorts.dimensions(1920, 1080), (1080, 1920));
+        assert_eq!(shorts.target_bitrate_kbps(), Some(12_000));
+
+        let audio = ExportPreset::AudioOnlyWav;
+        assert!(audio.is_audio_only());
+        assert_eq!(audio.target_bitrate_kbps(), None);
     }
 }

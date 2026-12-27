@@ -1138,6 +1138,24 @@ pub struct JobStatus {
     /// Why it failed, or that it was cancelled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<ApiError>,
+    /// Heard captions, once a `captions.transcribe` job is done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub segments: Option<Vec<CaptionSegment>>,
+    /// The clip a transcription or reverse job worked on, once done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip_id: Option<String>,
+    /// Written audio length in seconds, once a `speech.speak` job is done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
+    /// Source in-point a reversed copy starts from, once done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_start: Option<f64>,
+    /// Source seconds a reversed copy covers, once done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covered: Option<f64>,
+    /// Model id downloaded, once a `models.download` job is done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
 }
 
 impl JobStatus {
@@ -1155,6 +1173,12 @@ impl JobStatus {
             width: None,
             height: None,
             error: None,
+            segments: None,
+            clip_id: None,
+            duration: None,
+            source_start: None,
+            covered: None,
+            model_id: None,
         }
     }
 }

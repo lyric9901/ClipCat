@@ -29,11 +29,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::{Book, BookId, Key, Lib, Library, LibraryChanges, Sel, Shelf, ShelfId, book, shelf};
 use concat_doc::{
     Budget, ChangeSet, Document, Draft, Entry, History, Origin, Recorded, Replaced, Revision,
     TypedId, Writer,
 };
+use common::{Book, BookId, Key, Lib, Library, LibraryChanges, Sel, Shelf, ShelfId, book, shelf};
 use proptest::prelude::*;
 use proptest::sample::Index;
 use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state_machine};

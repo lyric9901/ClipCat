@@ -1693,6 +1693,9 @@ impl Studio {
     /// The menus, the dialogs, the bin and the engine lists.
     pub fn publish_chrome(&self, app: &App, models: &Models) {
         let editor = app.global::<Editor>();
+        editor.set_performance_info("512MB RAM · Concat".into());
+        app.global::<Library>()
+            .set_offline_mode(concat_doc::assets::NetworkStatus::is_offline());
 
         // The language, when it changed: one property the whole tree
         // reads, written only when it differs so nothing re-evaluates

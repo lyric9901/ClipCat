@@ -11,6 +11,7 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let word = std::env::args()
         .nth(1)
+        .or_else(|| std::env::var("CLIPCAT_MCP_MODE").ok())
         .or_else(|| std::env::var("CONCAT_MCP_MODE").ok())
         .unwrap_or_default();
     let Some(mode) = concat_mcp::Mode::parse(&word) else {

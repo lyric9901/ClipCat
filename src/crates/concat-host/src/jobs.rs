@@ -39,7 +39,10 @@ pub fn scheduler() -> &'static concat_sched::Scheduler {
                 ran: Some(ran),
                 ..
             } = event
-                && matches!(job.lane, concat_sched::Lane::Frame | concat_sched::Lane::Io)
+                && matches!(
+                    job.lane,
+                    concat_sched::Lane::Frame | concat_sched::Lane::Io
+                )
                 && *ran > SHORT
             {
                 log::warn!(

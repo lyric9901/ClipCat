@@ -106,6 +106,48 @@ impl Studio {
         };
 
         self.begin_echo();
+        // Roll trim: shared cut between adjacent clips (Roll tool or right/left edge when Roll active).
+        if self.lanes.tool == TimelineTool::Roll
+            && self.selection.len() <= 1
+            && let Some(clip_id) = doc_view::parse::<ItemId>(id)
+        {
+            let seam_tol = doc_view::dur(0.002);
+            let on_lane: Vec<(ItemId, Item)> = doc_view::on_lane(self.committed(), clip.lane)
+                .map(|(oid, o)| (oid, o.clone()))
+                .collect();
+            let find_right = || {
+                let c_end = doc_view::end(&clip);
+                on_lane
+                    .iter()
+                    .find(|(oid, o)| *oid != clip_id && (o.start - c_end).abs() <= seam_tol)
+                    .map(|(oid, _)| (id.to_owned(), oid.to_string()))
+            };
+            let find_left = || {
+                on_lane
+                    .iter()
+                    .find(|(oid, o)| {
+                        *oid != clip_id && (doc_view::end(o) - clip.start).abs() <= seam_tol
+                    })
+                    .map(|(oid, _)| (oid.to_string(), id.to_owned()))
+            };
+            let pair = match edge {
+                0 => find_left(),
+                1 => find_right(),
+                _ => find_right().or_else(find_left),
+            };
+            if let Some((head_clip, tail_clip)) = pair {
+                self.selection = vec![head_clip.clone(), tail_clip.clone()];
+                self.gesture = Gesture::RollTrim {
+                    head_clip,
+                    tail_clip,
+                };
+                self.notify("Rolling Edit", false);
+                return;
+            } else if edge < 0 {
+                self.notify("No adjacent clip to roll", false);
+                return;
+            }
+        }
         // An edge trims. Pressed on a clip in a selection of several, it
         // trims them all at that end, as far as the pressed one goes: it
         // used to move the selection instead (#965).
@@ -131,6 +173,46 @@ impl Studio {
                 started: false,
                 with,
             };
+            return;
+        }
+        if edge < 0 && self.lanes.tool == TimelineTool::Slide {
+            if let Some(clip_id) = doc_view::parse::<ItemId>(id) {
+                let seam_tol = doc_view::dur(0.002);
+                let c_end = doc_view::end(&clip);
+                let on_lane: Vec<(ItemId, Item)> = doc_view::on_lane(self.committed(), clip.lane)
+                    .map(|(oid, o)| (oid, o.clone()))
+                    .collect();
+                let prev = on_lane.iter().find(|(oid, o)| {
+                    *oid != clip_id && (doc_view::end(o) - clip.start).abs() <= seam_tol
+                });
+                let next = on_lane
+                    .iter()
+                    .find(|(oid, o)| *oid != clip_id && (o.start - c_end).abs() <= seam_tol);
+                if let (Some((prev_id, _)), Some((next_id, _))) = (prev, next) {
+                    self.selection = vec![id.to_owned()];
+                    self.gesture = Gesture::Slide {
+                        clip: id.to_owned(),
+                        prev_clip: prev_id.to_string(),
+                        next_clip: next_id.to_string(),
+                    };
+                    self.notify(&format!("Slide Edit: {}", clip.name), false);
+                    return;
+                }
+            }
+            self.notify("Slide edit requires adjacent clips before and after", true);
+            return;
+        }
+        if edge < 0 && self.lanes.tool == TimelineTool::Slip {
+            if doc_view::media_id(&clip).is_none() {
+                self.notify("Cannot slip generated clip without source media", true);
+                return;
+            }
+            self.selection = vec![id.to_owned()];
+            self.gesture = Gesture::Slip {
+                clip: id.to_owned(),
+                original_offset: clip.offset,
+            };
+            self.notify(&format!("Slip: {}", clip.name), false);
             return;
         }
         // What moves is what is selected, and nothing else. A detached
@@ -333,6 +415,55 @@ impl Studio {
                     }
                 }
             }
+            Gesture::RollTrim {
+                head_clip,
+                tail_clip,
+            } => {
+                if let Some(cmd) = self.roll_command(
+                    self.committed(),
+                    head_clip,
+                    tail_clip,
+                    doc_view::dur(f64::from(seconds)),
+                ) {
+                    self.preview_edit(&cmd);
+                    if self.prefs.trim_follow
+                        && let Some(tail) = self.clip(tail_clip)
+                    {
+                        self.seek(doc_view::start_s(tail) as f32);
+                    }
+                }
+            }
+            Gesture::Slip {
+                clip,
+                original_offset,
+            } => {
+                if let Some(item) = doc_view::parse::<ItemId>(clip) {
+                    let wanted = *original_offset + doc_view::dur(f64::from(seconds));
+                    let command = Command::UpdateClip {
+                        item,
+                        patch: ItemPatch {
+                            offset: Some(wanted),
+                            ..ItemPatch::default()
+                        },
+                    };
+                    self.preview_edit(&command);
+                }
+            }
+            Gesture::Slide {
+                clip,
+                prev_clip,
+                next_clip,
+            } => {
+                if let Some(cmd) = self.slide_command(
+                    self.committed(),
+                    clip,
+                    prev_clip,
+                    next_clip,
+                    doc_view::dur(f64::from(seconds)),
+                ) {
+                    self.preview_edit(&cmd);
+                }
+            }
             Gesture::TransitionResize {
                 clip,
                 original_duration,
@@ -451,6 +582,76 @@ impl Studio {
                     }
                 }
             }
+            Gesture::RollTrim {
+                head_clip,
+                tail_clip,
+            } => {
+                let Some(head_id) = doc_view::parse::<ItemId>(&head_clip) else {
+                    return;
+                };
+                let (Some(after_head), Some(before_head)) = (
+                    doc_view::item(&echo, head_id),
+                    doc_view::item(self.committed(), head_id),
+                ) else {
+                    return;
+                };
+                let delta = after_head.len.dur() - before_head.len.dur();
+                if delta != TickDur::ZERO
+                    && let Some(cmd) =
+                        self.roll_command(self.committed(), &head_clip, &tail_clip, delta)
+                {
+                    self.apply(cmd);
+                    self.notify(
+                        &format!("Rolled cut: {:+.2}s", doc_view::dur_secs(delta)),
+                        false,
+                    );
+                }
+            }
+            Gesture::Slip { clip, .. } => {
+                let Some(item) = doc_view::parse::<ItemId>(&clip) else {
+                    return;
+                };
+                let (Some(after), Some(before)) = (
+                    doc_view::item(&echo, item),
+                    doc_view::item(self.committed(), item),
+                ) else {
+                    return;
+                };
+                if after.offset != before.offset {
+                    let delta_s = doc_view::dur_secs(after.offset - before.offset);
+                    self.apply(Command::UpdateClip {
+                        item,
+                        patch: ItemPatch {
+                            offset: Some(after.offset),
+                            ..ItemPatch::default()
+                        },
+                    });
+                    self.notify(&format!("Slipped: {:+.2}s", delta_s), false);
+                }
+            }
+            Gesture::Slide {
+                clip,
+                prev_clip,
+                next_clip,
+            } => {
+                let Some(id) = doc_view::parse::<ItemId>(&clip) else {
+                    return;
+                };
+                let (Some(after), Some(before)) = (
+                    doc_view::item(&echo, id),
+                    doc_view::item(self.committed(), id),
+                ) else {
+                    return;
+                };
+                let delta = after.start - before.start;
+                if delta != TickDur::ZERO
+                    && let Some(cmd) =
+                        self.slide_command(self.committed(), &clip, &prev_clip, &next_clip, delta)
+                {
+                    self.apply(cmd);
+                    self.notify(&format!("Slid: {:+.2}s", doc_view::dur_secs(delta)), false);
+                }
+            }
             Gesture::TransitionResize {
                 clip,
                 original_duration,
@@ -481,6 +682,123 @@ impl Studio {
                 self.gesture = other;
             }
         }
+    }
+
+    /// Builds a symmetric Roll command between adjacent `head_id` and `tail_id`,
+    /// clamping `delta` to the tighter of both clips' bounds so no gap forms.
+    fn roll_command(
+        &self,
+        doc: &Doc,
+        head_id: &str,
+        tail_id: &str,
+        delta: TickDur,
+    ) -> Option<Command> {
+        let head_item_id = doc_view::parse::<ItemId>(head_id)?;
+        let tail_item_id = doc_view::parse::<ItemId>(tail_id)?;
+        let head = doc_view::item(doc, head_item_id)?;
+        let tail = doc_view::item(doc, tail_item_id)?;
+        let min_len = doc_view::len(0.02);
+        let floor_h = min_len.min(head.len).dur();
+        let floor_t = min_len.min(tail.len).dur();
+        let mut min_d = (floor_h - head.len.dur()).max(Tick::ZERO - tail.offset);
+        let mut max_d = tail.len.dur() - floor_t;
+        if let Some(media) = doc_view::media_of(doc, head)
+            && let Some(len) = media.length
+        {
+            let spd = doc_view::speed(head).abs().max(1e-6);
+            let max_head_ext = doc_view::dur(doc_view::len_secs(len) / spd)
+                - (head.offset + head.len.dur() - Tick::ZERO);
+            max_d = max_d.min(max_head_ext.max(TickDur::ZERO));
+        }
+        let clamped = delta.clamp(min_d.min(TickDur::ZERO), max_d.max(TickDur::ZERO));
+        if clamped == TickDur::ZERO {
+            return None;
+        }
+        let head_trim = Command::TrimClip {
+            item: head_item_id,
+            edge: TrimEdge::Tail,
+            delta: clamped,
+            ripple: false,
+        };
+        let tail_trim = Command::TrimClip {
+            item: tail_item_id,
+            edge: TrimEdge::Head,
+            delta: clamped,
+            ripple: false,
+        };
+        Some(Command::Batch {
+            commands: if clamped > TickDur::ZERO {
+                vec![tail_trim, head_trim]
+            } else {
+                vec![head_trim, tail_trim]
+            },
+        })
+    }
+
+    /// Builds a symmetric Slide command moving `target_id` between adjacent
+    /// `prev_id` and `next_id`, clamping `delta` to keep both neighbours valid.
+    fn slide_command(
+        &self,
+        doc: &Doc,
+        target_id: &str,
+        prev_id: &str,
+        next_id: &str,
+        delta: TickDur,
+    ) -> Option<Command> {
+        let target_item_id = doc_view::parse::<ItemId>(target_id)?;
+        let prev_item_id = doc_view::parse::<ItemId>(prev_id)?;
+        let next_item_id = doc_view::parse::<ItemId>(next_id)?;
+        let target = doc_view::item(doc, target_item_id)?;
+        let prev = doc_view::item(doc, prev_item_id)?;
+        let next = doc_view::item(doc, next_item_id)?;
+        let min_len = doc_view::len(0.02);
+        let floor_p = min_len.min(prev.len).dur();
+        let floor_n = min_len.min(next.len).dur();
+        let mut min_d = (floor_p - prev.len.dur())
+            .max(Tick::ZERO - next.offset)
+            .max(Tick::ZERO - target.start);
+        let mut max_d = next.len.dur() - floor_n;
+        if let Some(media) = doc_view::media_of(doc, prev)
+            && let Some(len) = media.length
+        {
+            let spd = doc_view::speed(prev).abs().max(1e-6);
+            let max_prev_ext = doc_view::dur(doc_view::len_secs(len) / spd)
+                - (prev.offset + prev.len.dur() - Tick::ZERO);
+            max_d = max_d.min(max_prev_ext.max(TickDur::ZERO));
+        }
+        if min_d > max_d {
+            return None;
+        }
+        let clamped = delta.clamp(min_d, max_d);
+        if clamped == TickDur::ZERO {
+            return None;
+        }
+        let prev_trim = Command::TrimClip {
+            item: prev_item_id,
+            edge: TrimEdge::Tail,
+            delta: clamped,
+            ripple: false,
+        };
+        let move_target = Command::MoveClips {
+            moves: vec![ClipMove {
+                item: target_item_id,
+                start: target.start + clamped,
+                lane: None,
+            }],
+        };
+        let next_trim = Command::TrimClip {
+            item: next_item_id,
+            edge: TrimEdge::Head,
+            delta: clamped,
+            ripple: false,
+        };
+        Some(Command::Batch {
+            commands: if clamped > TickDur::ZERO {
+                vec![next_trim, move_target, prev_trim]
+            } else {
+                vec![prev_trim, move_target, next_trim]
+            },
+        })
     }
 }
 

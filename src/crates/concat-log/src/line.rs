@@ -134,13 +134,16 @@ pub(crate) fn topic<'a>(target: &'a str, body: &'a str) -> (&'a str, &'a str) {
 /// `export`), and the crate for anything else (`wgpu_hal::dx12` is
 /// `wgpu_hal`), since a library's module names mean nothing to the reader.
 fn place(target: &str) -> &str {
-    if !target.starts_with("concat") {
+    if !crate::filter::own(target) {
         return target.split("::").next().unwrap_or(target);
     }
     let last = target.rsplit("::").next().unwrap_or(target);
-    match last.strip_prefix("concat_") {
+    match last
+        .strip_prefix("concat_")
+        .or_else(|| last.strip_prefix("concat_"))
+    {
         Some(part) => part,
-        None if last == "concat" => "app",
+        None if last == "concat" || last == "concat" => "app",
         None => last,
     }
 }
@@ -219,7 +222,10 @@ mod tests {
             topic("concat_host::logs", "panic at src/lib.rs:12:5: it broke"),
             ("logs", "panic at src/lib.rs:12:5: it broke")
         );
-        assert_eq!(topic("concat_export", "previews draw on Metal").0, "export");
+        assert_eq!(
+            topic("concat_export", "previews draw on Metal").0,
+            "export"
+        );
         assert_eq!(topic("concat", "the window is up").0, "app");
         assert_eq!(
             topic("wgpu_hal::auxil::dxgi", "Map buffer failed").0,

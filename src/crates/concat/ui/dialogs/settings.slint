@@ -75,6 +75,10 @@ export struct SettingsData {
     log-level: int,
     /// the playhead stops at the end of the content
     playhead-stops: bool,
+    /// audio feedback during scrubbing or stepping
+    scrub-audio: bool,
+    /// audio scrub volume multiplier
+    scrub-volume: float,
     /// a click on a clip or an empty lane moves the playhead there
     click-moves-playhead: bool,
     /// the toolbar's Snap playhead is on: a scrub moves in steps
@@ -147,6 +151,8 @@ export struct SettingsData {
     /// package that can be put in place; and why not, when not
     can-install: bool,
     install-note: string,
+    /// The keyboard shortcut preset: 0 Concat, 1 Premiere Pro, 2 DaVinci Resolve, 3 Final Cut Pro
+    keymap-preset: int,
     /// The Shortcuts page's rows, in the order the page draws them.
     shortcuts: [ShortcutData],
     /// The row listening for its keys: its action id, or "" when none
@@ -697,6 +703,8 @@ export component SettingsDialog inherits Sheet {
     /// then the sizes in `data.scales` order.
     callback size-picked(index: int);
     callback playhead-stops-changed(on: bool);
+    callback scrub-audio-changed(on: bool);
+    callback scrub-volume-changed(vol: float);
     callback click-moves-playhead-changed(on: bool);
     /// The steps a scrub moves in, as a row of the dropdown; see
     /// `playhead-step`.
@@ -733,6 +741,7 @@ export component SettingsDialog inherits Sheet {
     callback shortcut-capture(id: string);
     callback shortcut-reset(id: string);
     callback shortcut-reset-all();
+    callback keymap-preset-changed(index: int);
     /// Focus handed back to the window's own scope, where the keymap
     /// listens: the capture field gives it up when its key has been
     /// heard, and the window answers with its own `keys.focus()`.
@@ -1069,6 +1078,17 @@ export component SettingsDialog inherits Sheet {
                     on: root.data.playhead-stops;
                     open: false;
                     switched(on) => { root.playhead-stops-changed(on); }
+                }
+
+                // Audio scrubbing: play low-latency snippets while dragging playhead
+                DialogSection {
+                    ruled: false;
+                    title: "Audio Scrubbing";
+                    hint: "Play short audio preview snippets while scrubbing playhead or stepping frames";
+                    switchable: true;
+                    on: root.data.scrub-audio;
+                    open: false;
+                    switched(on) => { root.scrub-audio-changed(on); }
                 }
 
                 // On, the effects, filters and transitions the library
@@ -1860,6 +1880,21 @@ export component SettingsDialog inherits Sheet {
             if root.data.tab == 7: VerticalLayout {
                 DialogSection {
                     first: true;
+                    title: I18n.t("shortcuts.preset");
+                    hint: I18n.t("shortcuts.presetHint");
+                    choices: [
+                        "Concat (Default)",
+                        "Adobe Premiere Pro",
+                        "DaVinci Resolve",
+                        "Final Cut Pro",
+                    ];
+                    choice: root.data.keymap-preset;
+                    open: false;
+                    chose(index) => { root.keymap-preset-changed(index); }
+                }
+
+                DialogSection {
+                    ruled: false;
                     title: I18n.t("settings.shortcuts");
                     hint: I18n.t("shortcuts.hint");
 

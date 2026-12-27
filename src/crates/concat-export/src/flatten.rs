@@ -18,7 +18,9 @@
 use std::path::Path;
 
 use concat_core::animate::{Ease as AnimEase, Key as AnimKey, MaskTracks, RidingMask, Track};
-use concat_core::mask::{MaskMode as EngineMode, MaskShape as EngineShape, ShapeMask, StackedMask};
+use concat_core::mask::{
+    MaskMode as EngineMode, MaskShape as EngineShape, ShapeMask, StackedMask,
+};
 use concat_core::motion::{Cycle, Looping, Motion as EngineMotion, Move as EngineMove, Moving};
 use concat_doc::model::{
     Animated, Background, Blend, Content, Ease, Effect, Entry, Item, ItemId, LaneId, Mask,
@@ -35,14 +37,73 @@ use crate::{ClipKind, ExportBackdrop, ExportClip, ExportKey, TransitionSpec};
 /// a hundredth of the speed on every curve the commands make.
 const PIECES: u32 = 8;
 
+/// Flattens a sequence restricted to a specific time range `[range_start, range_start + range_duration]`.
+pub fn clips_range_in(
+    model: &Model,
+    sequence: SequenceId,
+    project_dir: Option<&Path>,
+    range_start: Option<f64>,
+    range_duration: Option<f64>,
+) -> Vec<ExportClip> {
+    let all = clips(model, sequence, project_dir);
+    match (range_start, range_duration) {
+        (Some(start), Some(dur)) if dur > 0.0 => slice_clips_to_range(all, start.max(0.0), dur),
+        (Some(start), None) => {
+            let max_end = all.iter().map(|c| c.start + c.duration).fold(0.0, f64::max);
+            let dur = (max_end - start).max(0.0);
+            if dur > 0.0 {
+                slice_clips_to_range(all, start.max(0.0), dur)
+            } else {
+                Vec::new()
+            }
+        }
+        (None, Some(dur)) if dur > 0.0 => slice_clips_to_range(all, 0.0, dur),
+        _ => all,
+    }
+}
+
+/// Slices flattened export clips to fit within `[range_start, range_start + range_duration]`.
+pub fn slice_clips_to_range(
+    clips: Vec<ExportClip>,
+    range_start: f64,
+    range_duration: f64,
+) -> Vec<ExportClip> {
+    if range_duration <= 0.0 {
+        return Vec::new();
+    }
+    let range_end = range_start + range_duration;
+    clips
+        .into_iter()
+        .filter_map(|mut clip| {
+            let clip_end = clip.start + clip.duration;
+            if clip_end <= range_start || clip.start >= range_end {
+                return None;
+            }
+            let overlap_start = clip.start.max(range_start);
+            let overlap_end = clip_end.min(range_end);
+            let new_duration = overlap_end - overlap_start;
+            if new_duration <= 0.0001 {
+                return None;
+            }
+            let start_trim = overlap_start - clip.start;
+            clip.source_start += start_trim * clip.speed;
+            clip.start = overlap_start - range_start;
+            clip.duration = new_duration;
+            if start_trim > 0.0 {
+                clip.fade_in = (clip.fade_in - start_trim).max(0.0);
+            }
+            let end_trim = clip_end - overlap_end;
+            if end_trim > 0.0 {
+                clip.fade_out = (clip.fade_out - end_trim).max(0.0);
+            }
+            Some(clip)
+        })
+        .collect()
+}
+
 /// Every item of `sequence` the renderer draws, in lane order from the
-/// bottom, as [`ExportClip`]s. Titles, shapes and nested sequences are
-/// left out; an item whose file or lane has gone is skipped.
-///
-/// With the project folder, a clip with a cutout is told where its file's
-/// masks are, a stabilized one where its file's movement is, and one whose
-/// voice is set apart where the parts are; without it all three are
-/// carried and not rendered.
+/// bottom, as [`ExportClip`]s. Titles and shapes are left out; nested
+/// sequences are expanded recursively up to depth 8.
 pub fn clips(model: &Model, sequence: SequenceId, project_dir: Option<&Path>) -> Vec<ExportClip> {
     clips_of(model, sequence, None, project_dir)
 }
@@ -55,12 +116,27 @@ pub fn clips_of(
     only: Option<&[ItemId]>,
     project_dir: Option<&Path>,
 ) -> Vec<ExportClip> {
+    let mut visited = std::collections::HashSet::new();
+    clips_internal(model, sequence, only, project_dir, &mut visited, 0)
+}
+
+fn clips_internal(
+    model: &Model,
+    sequence: SequenceId,
+    only: Option<&[ItemId]>,
+    project_dir: Option<&Path>,
+    visited: &mut std::collections::HashSet<SequenceId>,
+    depth: usize,
+) -> Vec<ExportClip> {
+    if depth >= 8 || !visited.insert(sequence) {
+        return Vec::new();
+    }
     let wanted = |id: ItemId| only.is_none_or(|only| only.contains(&id));
     let lanes: Vec<LaneId> = model.lanes.index().of(sequence).map(|(id, _)| id).collect();
     let Some(seq) = model.sequences.get(sequence) else {
+        visited.remove(&sequence);
         return Vec::new();
     };
-    // The lowest lane with a picture on it: where the backgrounds draw.
     let ground = lanes.iter().position(|lane| {
         model.items.index().on_lane(*lane).any(|(id, _, _)| {
             wanted(id)
@@ -79,6 +155,43 @@ pub fn clips_of(
             let Some(item) = model.items.get(id).filter(|_| wanted(id)) else {
                 continue;
             };
+            if let Content::Nest(nest) = &item.content {
+                let child_clips =
+                    clips_internal(model, nest.sequence, None, project_dir, visited, depth + 1);
+                if child_clips.is_empty() {
+                    continue;
+                }
+                let timing = timing_of(&nest.time, item);
+                let speed = if timing.speed.abs() > 1e-6 {
+                    timing.speed
+                } else {
+                    1.0
+                };
+                let item_start = secs(item.start);
+                let item_duration = len(item.len);
+                let item_opacity = base(item, &item.picture.opacity);
+                let item_volume = base(item, &item.sound.volume);
+                let sliced =
+                    slice_clips_to_range(child_clips, timing.source_start, item_duration * speed);
+                for mut child in sliced {
+                    child.start = item_start + child.start / speed;
+                    child.duration /= speed;
+                    child.speed *= speed;
+                    child.opacity = (child.opacity * item_opacity).clamp(0.0, 1.0);
+                    if item_volume != 1.0 {
+                        child.volume *= item_volume;
+                    }
+                    if !lane.visible {
+                        child.hidden = true;
+                    }
+                    if lane.muted || item.sound.muted {
+                        child.muted = true;
+                    }
+                    child.track += index;
+                    out.push(child);
+                }
+                continue;
+            }
             let backdrop = if ground == Some(index) {
                 item.picture
                     .background
@@ -96,6 +209,7 @@ pub fn clips_of(
             }
         }
     }
+    visited.remove(&sequence);
     out
 }
 

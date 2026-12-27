@@ -84,6 +84,17 @@ pub fn request_for(
     spec: &ExportSpec,
     titles: Vec<ExportClip>,
 ) -> ExportRequest {
+    request_for_range(project, project_dir, spec, titles, None)
+}
+
+/// [`request_for`], optionally sliced to `[start, start + duration)` in seconds.
+pub fn request_for_range(
+    project: &concat_doc::Document<concat_doc::model::Model>,
+    project_dir: &std::path::Path,
+    spec: &ExportSpec,
+    titles: Vec<ExportClip>,
+    range: Option<(Option<f64>, Option<f64>)>,
+) -> ExportRequest {
     let showing = project.view.showing;
     let frame = showing
         .and_then(|sequence| project.sequences.get(sequence))
@@ -95,6 +106,21 @@ pub fn request_for(
         None => Vec::new(),
     };
     clips.extend(titles);
+    let effect_time_offset = if let Some((range_start, range_end)) = range
+        && (range_start.is_some() || range_end.is_some())
+    {
+        let start = range_start.unwrap_or(0.0).max(0.0);
+        let max_end = clips
+            .iter()
+            .map(|c| c.start + c.duration)
+            .fold(0.0, f64::max);
+        let end = range_end.unwrap_or(max_end).max(start);
+        let dur = (end - start).max(0.0);
+        clips = concat_export::flatten::slice_clips_to_range(clips, start, dur);
+        start
+    } else {
+        0.0
+    };
     let resume = resume_for(project, &clips);
     let canvas = frame.canvas;
     ExportRequest {
@@ -114,7 +140,7 @@ pub fn request_for(
         hdr: spec.hdr,
         canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
         clips,
-        effect_time_offset: 0.0,
+        effect_time_offset,
         resume,
     }
 }

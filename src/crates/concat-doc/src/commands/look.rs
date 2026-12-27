@@ -256,8 +256,22 @@ impl Ed<'_> {
                 None => self.mint()?,
             };
         }
+        let clamped_offset = patch.offset.map(|wanted| {
+            let (low, high) = super::speed::window_limits(self.d, &item);
+            let mut clamped = wanted;
+            if let Some(high) = high {
+                clamped = clamped.min(high - item.len.dur());
+            }
+            if let Some(low) = low {
+                clamped = clamped.max(low);
+            }
+            clamped
+        });
         self.update(id, |item| {
             let p = patch;
+            if let Some(offset) = clamped_offset {
+                item.offset = offset;
+            }
             if let Some(stream) = p.stream
                 && let Content::Media(cut) = &mut item.content
             {

@@ -34,6 +34,82 @@ impl Studio {
                     TimelineTool::Split
                 };
             }
+            "roll-tool" => {
+                self.lanes.tool = if self.lanes.tool == TimelineTool::Roll {
+                    TimelineTool::Select
+                } else {
+                    TimelineTool::Roll
+                };
+                self.notify(
+                    if self.lanes.tool == TimelineTool::Roll {
+                        "Rolling Edit tool active"
+                    } else {
+                        "Selection tool active"
+                    },
+                    false,
+                );
+            }
+            "slip-tool" => {
+                self.lanes.tool = if self.lanes.tool == TimelineTool::Slip {
+                    TimelineTool::Select
+                } else {
+                    TimelineTool::Slip
+                };
+                self.notify(
+                    if self.lanes.tool == TimelineTool::Slip {
+                        "Slip Edit tool active"
+                    } else {
+                        "Selection tool active"
+                    },
+                    false,
+                );
+            }
+            "slide-tool" => {
+                self.lanes.tool = if self.lanes.tool == TimelineTool::Slide {
+                    TimelineTool::Select
+                } else {
+                    TimelineTool::Slide
+                };
+                self.notify(
+                    if self.lanes.tool == TimelineTool::Slide {
+                        "Slide Edit tool active"
+                    } else {
+                        "Selection tool active"
+                    },
+                    false,
+                );
+            }
+            "select-tool" => {
+                self.lanes.tool = TimelineTool::Select;
+                self.notify("Selection tool active", false);
+            }
+            "shuttle-forward" => self.shuttle_forward(),
+            "shuttle-reverse" => self.shuttle_reverse(),
+            "shuttle-stop" => self.shuttle_stop(),
+            "command-palette" => self.notify("Command Palette active", false),
+            "mark-in" => {
+                if self.source.is_some() {
+                    self.source_mark_in();
+                } else {
+                    self.timeline_mark_in();
+                }
+            }
+            "mark-out" => {
+                if self.source.is_some() {
+                    self.source_mark_out();
+                } else {
+                    self.timeline_mark_out();
+                }
+            }
+            "clear-marks" => {
+                if self.source.is_some() {
+                    self.source_clear_marks();
+                } else {
+                    self.timeline_clear_marks();
+                }
+            }
+            "insert-edit" => self.insert_edit(),
+            "overwrite-edit" => self.overwrite_edit(),
             // Q / W: the clip loses what is left, or right,
             // of the playhead.
             "delete-left" => self.delete_to_playhead(PlayheadSide::Left),

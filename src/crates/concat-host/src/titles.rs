@@ -945,8 +945,10 @@ impl Titles {
                 focus = spoken.and_then(|run| rendered.runs.get(run).copied().flatten());
                 rendered
             }
-            Painting::Shape(style) => concat_text::render_shape(&shape_style(style), width, height)
-                .map_err(|error| error.to_string())?,
+            Painting::Shape(style) => {
+                concat_text::render_shape(&shape_style(style), width, height)
+                    .map_err(|error| error.to_string())?
+            }
         };
         std::fs::create_dir_all(&self.dir).map_err(|error| error.to_string())?;
         std::fs::write(&png, &rendered.png).map_err(|error| error.to_string())?;

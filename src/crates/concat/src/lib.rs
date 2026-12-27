@@ -393,7 +393,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                     // not up, into the project's bin.
                     let to_library = studio.sounds.shown
                         && !paths.is_empty()
-                        && paths.iter().all(|path| concat_host::sounds::is_sound(path));
+                        && paths
+                            .iter()
+                            .all(|path| concat_host::sounds::is_sound(path));
                     if studio.on_start {
                         // On the launch screen there is no project to
                         // import into: a dropped project opens, and media
@@ -653,8 +655,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     host::spawn_long(
         || {
             if let Ok(program) = std::env::current_exe()
-                && let Err(why) =
-                    concat_media::encode::apart::ask(&program, &[concat_media::encode::apart::FLAG])
+                && let Err(why) = concat_media::encode::apart::ask(
+                    &program,
+                    &[concat_media::encode::apart::FLAG],
+                )
             {
                 log::warn!("export: the encoder helper was no use ({why}); asking here");
             }
@@ -1131,6 +1135,19 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             add_pane(&mut state, PaneKind::Keyframes);
         }
     }));
+    editor.on_workspace_selected(on_dock!(|state, name: SharedString| {
+        if let Some(preset) = dock::WorkspacePreset::parse(name.as_str()) {
+            state.dock = preset.dock();
+            state.active_workspace = name.to_string();
+        }
+    }));
+    editor.on_undo_clicked(on_window!(|state| {
+        state.undo();
+    }));
+    editor.on_redo_clicked(on_window!(|state| {
+        state.redo();
+    }));
+    editor.on_scope_mode_changed(on_window!(|_state, _mode: i32| {}));
     editor.on_dock_remove(on_window!(|state, seat: i32| {
         let Some(path) = state.dock.leaf_path(seat.max(0) as usize) else {
             return;
@@ -1872,7 +1889,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.pause();
         let fps = state.frame_rate().round().max(1.0);
         let at = (state.playhead * fps).round() + frames;
-        state.seek(at / fps);
+        state.seek_exact_scrub(at / fps);
     }));
     editor.on_ratio_changed(on_window!(|state, index: i32| {
         state.set_output((index.max(0) as usize).min(OUTPUTS.len() - 1));
@@ -2184,6 +2201,35 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         .on_seek(on_window!(|state, seconds: f32| {
             state.source_seek(f64::from(seconds));
         }));
+    app.global::<SourcePreview>()
+        .on_set_mark_in(on_window!(|state| {
+            state.source_mark_in();
+        }));
+    app.global::<SourcePreview>()
+        .on_set_mark_out(on_window!(|state| {
+            state.source_mark_out();
+        }));
+    app.global::<SourcePreview>()
+        .on_clear_marks(on_window!(|state| {
+            state.source_clear_marks();
+        }));
+    app.global::<SourcePreview>()
+        .on_insert_edit(on_window!(|state| {
+            state.insert_edit();
+        }));
+    app.global::<SourcePreview>()
+        .on_overwrite_edit(on_window!(|state| {
+            state.overwrite_edit();
+        }));
+    app.global::<SourcePreview>()
+        .on_step_frame(on_window!(|state, forward: bool| {
+            let fps = f64::from(state.frame_rate().max(1.0));
+            let step = if forward { 1.0 / fps } else { -1.0 / fps };
+            if let Some(src) = state.source.as_ref() {
+                let next_t = (src.time + step).clamp(0.0, src.duration);
+                state.source_seek(next_t);
+            }
+        }));
 
     // ── the stage ──
     editor.on_stage_pressed(on_window!(|state, x: f32, y: f32, additive: bool| {
@@ -2471,7 +2517,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         state.pause();
                         let fps = state.frame_rate().round().max(1.0);
                         let at = (state.playhead * fps).round() + frames;
-                        state.seek(at / fps);
+                        state.seek_exact_scrub(at / fps);
                     }
                     shell.studio.borrow_mut().refresh_art();
                     shell.studio.borrow().publish_lanes(&app, &shell.models);
@@ -2763,6 +2809,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_settings_shortcut_reset_all(on_window!(|state| {
         state.handle(Msg::Settings(SettingsMsg::ShortcutResetAll));
     }));
+    app.on_settings_keymap_preset_changed(on_window!(|state, index: i32| {
+        state.handle(Msg::Settings(SettingsMsg::KeymapPresetChanged(index)));
+    }));
     // The notice says when it has gone, which is what lets a failure stand
     // against a confirmation until it has been seen. Nothing on screen
     // changes, so nothing is published.
@@ -2780,6 +2829,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     app.on_settings_playhead_stops_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Settings(SettingsMsg::PlayheadStopsChanged(on)));
+    }));
+    app.on_settings_scrub_audio_changed(on_window!(|state, on: bool| {
+        state.handle(Msg::Settings(SettingsMsg::ScrubAudioChanged(on)));
+    }));
+    app.on_settings_scrub_volume_changed(on_window!(|state, vol: f32| {
+        state.handle(Msg::Settings(SettingsMsg::ScrubVolumeChanged(vol)));
     }));
     app.on_settings_click_moves_playhead_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Settings(SettingsMsg::ClickMovesPlayheadChanged(on)));

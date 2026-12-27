@@ -46,6 +46,11 @@ desktop.ini
 /*.aac
 /scratch_*
 
+# Binaries and local build outputs
+/*.exe
+/*.dll
+unins*
+
 # Local environment
 .env
 .env.local

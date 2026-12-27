@@ -120,13 +120,37 @@ impl Book {
                 status.stage = Some(stage.clone());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
-            Event::CaptionsDone { .. } | Event::ModelsDone { .. } => {
+            Event::CaptionsDone {
+                clip_id, segments, ..
+            } => {
                 status.state = JobState::Done;
+                status.clip_id = Some(clip_id.clone());
+                status.segments = Some(segments.clone());
                 status.fraction = 1.0;
             }
-            Event::SpeechDone { file, .. } | Event::ReverseDone { file, .. } => {
+            Event::ModelsDone { id, .. } => {
+                status.state = JobState::Done;
+                status.model_id = Some(id.clone());
+                status.fraction = 1.0;
+            }
+            Event::SpeechDone { file, duration, .. } => {
                 status.state = JobState::Done;
                 status.output = file.clone();
+                status.duration = Some(*duration);
+                status.fraction = 1.0;
+            }
+            Event::ReverseDone {
+                clip_id,
+                file,
+                source_start,
+                covered,
+                ..
+            } => {
+                status.state = JobState::Done;
+                status.clip_id = Some(clip_id.clone());
+                status.output = file.clone();
+                status.source_start = Some(*source_start);
+                status.covered = Some(*covered);
                 status.fraction = 1.0;
             }
             Event::SpeechProgress {
@@ -297,5 +321,51 @@ mod tests {
         }
         assert!(book.status("j0").is_none(), "the oldest is forgotten");
         assert!(book.status(&format!("j{FINISHED_KEPT}")).is_some());
+    }
+
+    #[test]
+    fn captions_speech_and_reverse_done_keep_their_outputs() {
+        let book = Book::default();
+        begun(&book, "cap1");
+        book.record(&Event::CaptionsDone {
+            job: "cap1".to_owned(),
+            path: "/p".to_owned(),
+            clip_id: "c1".to_owned(),
+            segments: vec![crate::message::CaptionSegment {
+                start: 0.0,
+                end: 1.0,
+                text: "Hello".to_owned(),
+                words: None,
+            }],
+        });
+        let cap = book.status("cap1").expect("cap1");
+        assert_eq!(cap.clip_id.as_deref(), Some("c1"));
+        assert_eq!(cap.segments.as_ref().map(Vec::len), Some(1));
+
+        begun(&book, "tts1");
+        book.record(&Event::SpeechDone {
+            job: "tts1".to_owned(),
+            path: "/p".to_owned(),
+            file: "/p/voice.wav".to_owned(),
+            duration: 2.5,
+        });
+        let tts = book.status("tts1").expect("tts1");
+        assert_eq!(tts.output, "/p/voice.wav");
+        assert_eq!(tts.duration, Some(2.5));
+
+        begun(&book, "rev1");
+        book.record(&Event::ReverseDone {
+            job: "rev1".to_owned(),
+            path: "/p".to_owned(),
+            clip_id: "c2".to_owned(),
+            file: "/p/rev.mp4".to_owned(),
+            source_start: 1.25,
+            covered: 3.0,
+        });
+        let rev = book.status("rev1").expect("rev1");
+        assert_eq!(rev.clip_id.as_deref(), Some("c2"));
+        assert_eq!(rev.output, "/p/rev.mp4");
+        assert_eq!(rev.source_start, Some(1.25));
+        assert_eq!(rev.covered, Some(3.0));
     }
 }

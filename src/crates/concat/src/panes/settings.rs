@@ -53,12 +53,16 @@ pub enum SettingsMsg {
     /// it now, and every row put back at once.
     ShortcutReset(String),
     ShortcutResetAll,
+    /// The Shortcuts page: choose an NLE keyboard preset.
+    KeymapPresetChanged(i32),
     /// Show this run's log in the file manager.
     ShowLog,
     LanguageChanged(i32),
     /// The log level's row: an index into [`LOG_LEVELS`].
     LogLevelChanged(i32),
     PlayheadStopsChanged(bool),
+    ScrubAudioChanged(bool),
+    ScrubVolumeChanged(f32),
     /// The switch over whether a click in the lanes moves the playhead; see
     /// `Preferences::click_moves_playhead`.
     ClickMovesPlayheadChanged(bool),
@@ -394,6 +398,11 @@ impl SettingsPane {
                 keymap::reset_all(&mut studio.prefs);
                 studio.prefs.save(&studio.host.dirs);
             }
+            SettingsMsg::KeymapPresetChanged(index) => {
+                let preset = keymap::KeymapPreset::from_index(index.max(0) as usize);
+                studio.prefs.keymap_preset = preset;
+                studio.prefs.save(&studio.host.dirs);
+            }
             SettingsMsg::ShowLog => {
                 // The file this run is writing, when there is one, so the
                 // manager opens with it selected; the folder when there is
@@ -441,6 +450,16 @@ impl SettingsPane {
                 // the switch goes on; seek does the clamp.
                 let at = studio.playhead;
                 studio.seek(at);
+            }
+            SettingsMsg::ScrubAudioChanged(on) => {
+                studio.prefs.scrub_audio = Some(on);
+                studio.prefs.save(&studio.host.dirs);
+                self.refresh(studio);
+            }
+            SettingsMsg::ScrubVolumeChanged(vol) => {
+                studio.prefs.scrub_volume = Some(vol.clamp(0.0, 2.0));
+                studio.prefs.save(&studio.host.dirs);
+                self.refresh(studio);
             }
             SettingsMsg::ClickMovesPlayheadChanged(on) => {
                 log::info!("settings: Click moves the playhead {}", on_off(on));
@@ -1268,6 +1287,7 @@ impl SettingsPane {
         SettingsData {
             open: self.open,
             tab: self.tab,
+            keymap_preset: studio.prefs.keymap_preset.to_index() as i32,
             // The keymap's rows as the page draws them: the chord each
             // action is on now, and whether that moved from the one it
             // ships on — which is the row's cue to offer its reset.
@@ -1292,6 +1312,8 @@ impl SettingsPane {
                 .position(|level| *level == log::max_level())
                 .unwrap_or(2) as i32,
             playhead_stops: self.playhead_stops,
+            scrub_audio: studio.prefs.scrub_audio(),
+            scrub_volume: studio.prefs.scrub_volume(),
             click_moves_playhead: studio.prefs.click_moves_playhead(),
             playhead_snap: studio.prefs.playhead_snaps(),
             playhead_step: studio.prefs.playhead_step().index() as i32,

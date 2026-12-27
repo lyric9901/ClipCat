@@ -160,7 +160,8 @@ pub fn catch_panics() {
 /// The level `CONCAT_LOG` names for Concat's own crates, when it names one:
 /// a run's own ask, over the one the Settings sheet remembers.
 pub fn environment_level() -> Option<log::LevelFilter> {
-    let (filter, _) = concat_log::Filter::parse(&std::env::var(LEVEL_VARIABLE).unwrap_or_default());
+    let (filter, _) =
+        concat_log::Filter::parse(&std::env::var(LEVEL_VARIABLE).unwrap_or_default());
     filter.named().then(|| filter.own())
 }
 

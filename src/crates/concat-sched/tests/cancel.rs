@@ -9,11 +9,11 @@ mod common;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
-use common::{BOUND, BRIEF, Gate, budget, events, hold, next, outcome, over, small, state_of};
 use concat_sched::{
     CancelReason, Config, End, Event, Job, JobContext, JobError, JobState, Lane, Outcome, Owner,
     Scheduler,
 };
+use common::{BOUND, BRIEF, Gate, budget, events, hold, next, outcome, over, small, state_of};
 
 /// The inside of a real job: round and round, with a check each time and
 /// nothing else that could see a cancel. Says on `started` that it is

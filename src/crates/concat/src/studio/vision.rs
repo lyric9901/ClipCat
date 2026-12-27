@@ -257,8 +257,10 @@ impl Studio {
         let settings = clip.picture.stabilize.as_ref()?;
         let session = self.session.as_ref()?;
         let media = doc_view::media_of(self.doc(), clip)?;
-        let dir =
-            concat_vision::stabilize::motion_dir(std::path::Path::new(session.path()), &media.path);
+        let dir = concat_vision::stabilize::motion_dir(
+            std::path::Path::new(session.path()),
+            &media.path,
+        );
         let motion = concat_vision::stabilize::Motion::read(&dir)?;
         let speed = doc_view::speed(clip).abs().max(0.0625);
         let start = doc_view::in_point_s(clip);
@@ -582,7 +584,8 @@ impl Studio {
                 let result = enhancers.preview(&request, &mut |progress| {
                     // The model's download is the one slow part a preview
                     // can have; the tiles themselves take seconds.
-                    if let concat_host::enhance::Progress::Fetching { received, total } = progress {
+                    if let concat_host::enhance::Progress::Fetching { received, total } = progress
+                    {
                         let fraction = received as f32 / total.max(1) as f32;
                         if fraction - last >= 0.01 {
                             last = fraction;

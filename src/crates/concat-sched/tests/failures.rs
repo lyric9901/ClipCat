@@ -17,10 +17,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use common::{BOUND, budget, events, next, outcome, over, small};
 use concat_sched::{
     CancelReason, Config, End, Event, InputKey, Job, JobError, JobHandle, Lane, Outcome, Scheduler,
 };
+use common::{BOUND, budget, events, next, outcome, over, small};
 
 /// The error of the jobs here: why a cutout could not be made.
 #[derive(Clone, PartialEq, Eq, Debug)]

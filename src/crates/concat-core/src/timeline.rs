@@ -86,6 +86,12 @@ pub struct Clip {
     /// Ramp the opacity back to zero over this many seconds into the clip's
     /// end. Zero means no ramp.
     pub video_fade_out: Rational,
+    /// Audio fade up duration in seconds from clip head. Zero means no ramp.
+    pub audio_fade_in: Rational,
+    /// Audio fade out duration in seconds into clip tail. Zero means no ramp.
+    pub audio_fade_out: Rational,
+    /// Curve profile for audio fades (equal power, linear, exponential, logarithmic).
+    pub audio_fade_curve: AudioFadeCurve,
     /// How the picture sits in the frame. Identity is fitted and centred.
     pub transform: Transform,
     /// Speed as it changes over the clip, when it does. Overrides `speed`
@@ -146,6 +152,33 @@ pub enum Blend {
     Lighten,
     /// The darker of the two, per channel.
     Darken,
+}
+
+/// Which shape an audio fade follows: equal power, linear, exponential, or logarithmic.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum AudioFadeCurve {
+    /// Constant acoustic power across crossfades: sin/cos curves prevent a dip in volume.
+    #[default]
+    EqualPower,
+    /// Linear gain ramp.
+    Linear,
+    /// Exponential curve (steeper at the bottom).
+    Exponential,
+    /// Logarithmic curve (steeper at the top).
+    Logarithmic,
+}
+
+impl AudioFadeCurve {
+    /// Volume multiplier for normalized progress in `0.0..=1.0` during a fade-in.
+    pub fn fade_in_factor(self, progress: f64) -> f64 {
+        let p = progress.clamp(0.0, 1.0);
+        match self {
+            Self::EqualPower => (p * std::f64::consts::FRAC_PI_2).sin(),
+            Self::Linear => p,
+            Self::Exponential => p * p,
+            Self::Logarithmic => p.sqrt(),
+        }
+    }
 }
 
 impl Blend {
@@ -218,6 +251,28 @@ impl Transform {
     pub fn is_identity(&self) -> bool {
         *self == Self::IDENTITY
     }
+
+    /// Combines this transform (as parent in world space) with a child transform.
+    pub fn compose(&self, child: &Transform) -> Transform {
+        let rad = self.rotation.to_radians();
+        let cos = rad.cos();
+        let sin = rad.sin();
+        let sx = self.scale * self.stretch_x;
+        let sy = self.scale * self.stretch_y;
+        let cx = child.offset_x * sx;
+        let cy = child.offset_y * sy;
+        let rot_x = cx * cos - cy * sin;
+        let rot_y = cx * sin + cy * cos;
+
+        Transform {
+            scale: self.scale * child.scale,
+            offset_x: self.offset_x + rot_x,
+            offset_y: self.offset_y + rot_y,
+            rotation: self.rotation + child.rotation,
+            stretch_x: self.stretch_x * child.stretch_x,
+            stretch_y: self.stretch_y * child.stretch_y,
+        }
+    }
 }
 
 impl Default for Transform {
@@ -259,6 +314,9 @@ impl Clip {
             opacity: 1.0,
             video_fade_in: Rational::ZERO,
             video_fade_out: Rational::ZERO,
+            audio_fade_in: Rational::ZERO,
+            audio_fade_out: Rational::ZERO,
+            audio_fade_curve: AudioFadeCurve::EqualPower,
             transform: Transform::IDENTITY,
             retime: None,
             animation: None,
@@ -350,6 +408,23 @@ impl Clip {
         let remaining = self.duration - local;
         if !self.video_fade_out.is_zero() && remaining < self.video_fade_out {
             factor *= (remaining / self.video_fade_out).as_f64().clamp(0.0, 1.0) as f32;
+        }
+        factor
+    }
+
+    /// The audio volume multiplier at `time` due to fade in/out ramps, in `0.0..=1.0`.
+    pub fn audio_fade_factor(&self, time: Rational) -> f32 {
+        let mut factor = 1.0f32;
+        let local = time - self.start;
+
+        if !self.audio_fade_in.is_zero() && local < self.audio_fade_in {
+            let progress = (local / self.audio_fade_in).as_f64().clamp(0.0, 1.0);
+            factor *= self.audio_fade_curve.fade_in_factor(progress) as f32;
+        }
+        let remaining = self.duration - local;
+        if !self.audio_fade_out.is_zero() && remaining < self.audio_fade_out {
+            let progress = (remaining / self.audio_fade_out).as_f64().clamp(0.0, 1.0);
+            factor *= self.audio_fade_curve.fade_in_factor(progress) as f32;
         }
         factor
     }
@@ -813,5 +888,28 @@ mod tests {
         );
         assert_eq!(orphan, None);
         assert_eq!(timeline.clip_count(), 0);
+    }
+
+    #[test]
+    fn audio_fades_equal_power_and_linear() {
+        let (mut timeline, _, id) = fixture();
+        {
+            let clip = timeline.clip_mut(id).expect("clip exists");
+            clip.audio_fade_in = Rational::ONE;
+            clip.audio_fade_out = Rational::ONE;
+            clip.audio_fade_curve = AudioFadeCurve::EqualPower;
+        }
+        let clip = timeline.clip(id).expect("clip exists");
+        assert_eq!(clip.audio_fade_factor(seconds(2)), 0.0);
+        let halfway = clip.audio_fade_factor(Rational::new(5, 2));
+        assert!((halfway - 0.70710678).abs() < 1e-4);
+        assert_eq!(clip.audio_fade_factor(Rational::new(7, 2)), 1.0);
+
+        {
+            let clip = timeline.clip_mut(id).expect("clip exists");
+            clip.audio_fade_curve = AudioFadeCurve::Linear;
+        }
+        let clip = timeline.clip(id).expect("clip exists");
+        assert_eq!(clip.audio_fade_factor(Rational::new(5, 2)), 0.5);
     }
 }

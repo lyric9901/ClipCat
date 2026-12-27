@@ -11,6 +11,7 @@ import { NumberField } from "../primitives/number-field.slint";
 import { Select } from "../primitives/select.slint";
 import { Pane, PaneHeader } from "pane.slint";
 import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
+import { SourcePreview } from "source-preview.slint";
 import { ClipKind, StageGuideData, StageItemData } from "../timeline/model.slint";
 import { ContextMenu, MenuMetrics, MenuRow } from "../primitives/context-menu.slint";
 
@@ -914,6 +915,11 @@ export component PreviewPane inherits Rectangle {
     callback step(frames: float);
     callback ratio-changed(index: int);
     callback quality-changed(index: int);
+    callback mark-in();
+    callback mark-out();
+    callback clear-marks();
+    callback insert-edit();
+    callback overwrite-edit();
 
     // The stage's own gestures; see the Editor global for what each means.
     callback stage-pressed(x: float, y: float, additive: bool);
@@ -1337,7 +1343,22 @@ export component PreviewPane inherits Rectangle {
                         font-size: Theme.fs-sm;
                         vertical-alignment: center;
                         overflow: elide;
-                        max-width: stage.width - 60px;
+                        max-width: SourcePreview.resolution != "" ? stage.width - 240px : stage.width - 60px;
+                    }
+                    if SourcePreview.resolution != "": Text {
+                        text: SourcePreview.resolution + (SourcePreview.frame-rate != "" ? (" · " + SourcePreview.frame-rate) : "");
+                        color: Theme.on-scrim.with-alpha(0.7);
+                        font-size: Theme.fs-xs;
+                        font-family: Theme.font-technical;
+                        vertical-alignment: center;
+                    }
+                    if SourcePreview.mark-in >= 0 || SourcePreview.mark-out >= 0: Text {
+                        text: "· [" + (SourcePreview.mark-in >= 0 ? Fmt.frames-timecode(SourcePreview.mark-in * Math.max(1.0, root.frame-rate), root.frame-rate) : "--:--:--:--")
+                            + " → " + (SourcePreview.mark-out >= 0 ? Fmt.frames-timecode(SourcePreview.mark-out * Math.max(1.0, root.frame-rate), root.frame-rate) : "--:--:--:--") + "]";
+                        color: Theme.accent;
+                        font-size: Theme.fs-xs;
+                        font-family: Theme.font-technical;
+                        vertical-alignment: center;
                     }
                     VerticalLayout {
                         alignment: center;
@@ -1472,6 +1493,40 @@ export component PreviewPane inherits Rectangle {
                         label: I18n.t("common.goToEnd");
                         enabled: !root.at-end;
                         clicked => { root.seek(root.duration); }
+                    }
+                    if !root.full && root.width >= 660px: Rectangle { width: 8px; }
+                    if !root.full && root.width >= 660px: IconButton {
+                        text: "[";
+                        label: "Mark In (I)";
+                        clicked => {
+                            if (SourcePreview.open) {
+                                SourcePreview.set-mark-in();
+                            } else {
+                                root.mark-in();
+                            }
+                        }
+                    }
+                    if !root.full && root.width >= 660px: IconButton {
+                        text: "]";
+                        label: "Mark Out (O)";
+                        clicked => {
+                            if (SourcePreview.open) {
+                                SourcePreview.set-mark-out();
+                            } else {
+                                root.mark-out();
+                            }
+                        }
+                    }
+                    if !root.full && root.width >= 660px: Rectangle { width: 6px; }
+                    if !root.full && root.width >= 660px: IconButton {
+                        text: "⤓";
+                        label: "Insert Edit (,)";
+                        clicked => { SourcePreview.insert-edit(); }
+                    }
+                    if !root.full && root.width >= 660px: IconButton {
+                        text: "⇊";
+                        label: "Overwrite Edit (.)";
+                        clicked => { SourcePreview.overwrite-edit(); }
                     }
                 }
 

@@ -1253,6 +1253,7 @@ dependencies = [
  "proptest",
  "proptest-state-machine",
  "rustix 1.1.4",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",

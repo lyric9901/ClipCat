@@ -224,7 +224,9 @@ fn main() {
     }
 
     if cfg!(target_os = "windows") {
-        config.cxxflag("/utf-8");
+        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            config.cxxflag("/utf-8");
+        }
         println!("cargo:rustc-link-lib=advapi32");
     }
 
@@ -352,6 +354,21 @@ fn main() {
     }
 
     let destination = config.build();
+
+    // ggml clears the `lib` archive prefix on WIN32, producing `ggml.a`
+    // while `rustc` on `pc-windows-gnu` searches for `libggml.a`.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+    {
+        let ggml_dir = out.join("build").join("ggml").join("src");
+        for name in ["ggml", "ggml-base", "ggml-cpu"] {
+            let src = ggml_dir.join(format!("{name}.a"));
+            let dst = ggml_dir.join(format!("lib{name}.a"));
+            if src.exists() && !dst.exists() {
+                let _ = std::fs::copy(&src, &dst);
+            }
+        }
+    }
 
     add_link_search_path(&out.join("build")).unwrap();
 

@@ -25,6 +25,7 @@ pub mod memory;
 pub mod metrics;
 pub mod plan;
 mod reference;
+pub mod scopes;
 mod transitions;
 pub mod upscale;
 
@@ -37,5 +38,9 @@ pub use plan::{
     detached_clip, plan_frame,
 };
 pub use reference::CpuCompositor;
+pub use scopes::{
+    ColorBarTarget, HistogramData, RgbParadeData, VectorscopeData, VideoScopesAnalyzer,
+    WaveformData,
+};
 /// The wgpu the compositor is built on, for callers that share its device.
 pub use wgpu;

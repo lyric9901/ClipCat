@@ -7,11 +7,11 @@ mod common;
 
 use std::sync::mpsc;
 
-use common::{BOUND, Gate, budget, events, hold, next, outcome, over, small};
 use concat_sched::{
     CancelReason, Coalesce, Config, End, Event, Job, JobError, JobKey, JobState, Lane, Outcome,
     Owner, Progress, Refusal, Scheduler,
 };
+use common::{BOUND, Gate, budget, events, hold, next, outcome, over, small};
 
 #[test]
 fn a_snapshot_shows_what_runs_and_what_waits_on_each_lane() {

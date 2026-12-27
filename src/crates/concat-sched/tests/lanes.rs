@@ -8,13 +8,13 @@ mod common;
 
 use std::sync::mpsc;
 
-use common::{
-    BOUND, Gate, budget, events, hold, hold_wide, log, named, next, outcome, small, state_of,
-    written,
-};
 use concat_sched::{
     Budget, Config, Event, Job, JobError, JobHandle, JobState, Lane, Machine, Outcome, Refusal,
     Scheduler,
+};
+use common::{
+    BOUND, Gate, budget, events, hold, hold_wide, log, named, next, outcome, small, state_of,
+    written,
 };
 
 #[test]

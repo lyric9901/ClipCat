@@ -9,6 +9,7 @@ import {
 import {
     CurveData, CurveGroupData, WheelData, WheelGroupData,
 } from "inspector/grading.slint";
+import { ScopeDisplayData } from "inspector/scopes.slint";
 import {
     MediaCrumb, MediaFilter, MediaItemData, TemplateCardData,
 } from "workspace/media-pane.slint";
@@ -70,6 +71,13 @@ export global Editor {
     /// started from — see the pane splitters, which have the same shape.
     callback divider-pressed(index: int);
     callback divider-dragged(index: int, delta: length);
+
+    // ── workspaces, undo/redo & performance ───────────────────────────────
+    in-out property <string> active-workspace: "Editing";
+    callback workspace-selected(name: string);
+    in-out property <string> performance-info: "";
+    callback undo-clicked();
+    callback redo-clicked();
 
     // ── the library ──
     in-out property <[MediaItemData]> media;
@@ -239,6 +247,9 @@ export global Editor {
     in-out property <[CurveData]> adjust-curves;
     in-out property <[WheelGroupData]> visual-wheels;
     in-out property <[CurveGroupData]> visual-curves;
+    /// Real-time video scopes (Histogram, Waveform, RGB Parade, Vectorscope)
+    in-out property <ScopeDisplayData> scopes;
+    callback scope-mode-changed(mode: int);
     /// The picture chain's colour knobs, and one of them picked: RGBA
     /// packed into the knob's number, see `Studio::chain_set_colour`.
     in-out property <[ColourKnobData]> visual-colours;
@@ -454,6 +465,8 @@ export global Editor {
     in-out property <bool> freezable;
     in-out property <bool> reversible;
     in-out property <float> playhead;
+    in-out property <float> timeline-mark-in: -1.0;
+    in-out property <float> timeline-mark-out: -1.0;
     /// The selected clip's keys, as instants on the timeline: the ruler's
     /// diamonds. Empty unless exactly one clip is selected.
     in-out property <[float]> key-marks;
@@ -635,6 +648,9 @@ export global Editor {
     in-out property <string> keys-redo;
     in-out property <string> keys-split;
     in-out property <string> keys-split-tool;
+    in-out property <string> keys-roll-tool;
+    in-out property <string> keys-slip-tool;
+    in-out property <string> keys-slide-tool;
     in-out property <string> keys-delete-left;
     in-out property <string> keys-delete-right;
     in-out property <string> keys-pan;

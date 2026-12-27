@@ -1568,6 +1568,36 @@ export component ShelfSearch inherits HorizontalLayout {
         property <string> held: Library.view(root.shelf).query;
         changed held => { self.text = self.held; }
     }
+
+    if Library.offline-mode: Rectangle {
+        height: root.field-height;
+        border-radius: Theme.r-sm;
+        background: Theme.surface-sunken;
+        border-width: 1px;
+        border-color: Theme.line;
+        horizontal-stretch: 0;
+
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 5px;
+            alignment: center;
+
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: #f59e0b;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                text: "Offline";
+                font-size: Theme.fs-xs;
+                color: Theme.fg-muted;
+                vertical-alignment: center;
+            }
+        }
+    }
 }
 
 // The Text page's cards: the same auto-fill arithmetic as the other grids,

@@ -26,7 +26,10 @@ impl Studio {
     /// a project.
     pub fn preview_clips(
         &mut self,
-    ) -> Option<(std::sync::Arc<Vec<concat_export::ExportClip>>, model::Frame)> {
+    ) -> Option<(
+        std::sync::Arc<Vec<concat_export::ExportClip>>,
+        model::Frame,
+    )> {
         let session = self.session.as_ref()?;
         // A library file on the monitor: its clip alone, flattened once.
         if let Some(source) = self.source.as_ref() {
@@ -213,6 +216,7 @@ impl Studio {
         // pointer that happens to be over the lanes must not stay on it.
         self.end_hover();
         self.playing = true;
+        self.shuttle_speed = 1.0;
         log::debug!("playback: playing from {:.3}s", self.playhead);
         self.host.playback.play(f64::from(self.playhead));
         self.wake_meters();
@@ -264,6 +268,108 @@ impl Studio {
         );
     }
 
+    pub fn play_at_speed(&mut self, speed: f32) {
+        if let Some(msg) = self.voiceover.on_play() {
+            self.handle(crate::panes::Msg::Voiceover(msg));
+            return;
+        }
+        if self.source.is_some() {
+            self.source_toggle();
+            return;
+        }
+        if self.session.is_none() {
+            return;
+        }
+        let end = self.duration();
+        if speed > 0.0 && self.playhead >= end {
+            self.playhead = 0.0;
+        } else if speed < 0.0 && self.playhead <= 0.0 {
+            self.playhead = end;
+        }
+        self.end_hover();
+        self.playing = true;
+        self.shuttle_speed = speed;
+        log::debug!(
+            "playback: playing at {:.1}x from {:.3}s",
+            speed,
+            self.playhead
+        );
+        self.host
+            .playback
+            .play_speed(f64::from(self.playhead), f64::from(speed));
+        self.wake_meters();
+        let mut shown: Option<i64> = None;
+        self.transport.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(8),
+            move || {
+                crate::host::Shell::with(|shell, app| {
+                    {
+                        let mut studio = shell.studio.borrow_mut();
+                        let end = studio.duration();
+                        let position = studio.host.playback.position_now() as f32;
+                        let fps = doc_view::rate(studio.doc());
+                        let frame = (f64::from(position) * fps + 1e-6).floor() as i64;
+                        if position >= 0.0 && position <= end && shown == Some(frame) {
+                            return;
+                        }
+                        shown = Some(frame);
+                        studio.playhead = position.clamp(0.0, end);
+                        if let Some((low, high)) = studio.lanes.published_span() {
+                            let screen = (high - low) / 3.0;
+                            let left = studio.lanes.scroll_left;
+                            if screen > 0.0
+                                && (studio.playhead > left + screen * 0.95
+                                    || studio.playhead < left)
+                            {
+                                studio.lanes.scroll_left =
+                                    (studio.playhead - screen * 0.05).max(0.0);
+                            }
+                        }
+                        if (studio.shuttle_speed > 0.0 && position >= end)
+                            || (studio.shuttle_speed < 0.0 && position <= 0.0)
+                        {
+                            studio.pause();
+                        } else {
+                            studio.request_preview();
+                        }
+                    }
+                    shell.studio.borrow().publish_lanes(&app, &shell.models);
+                });
+            },
+        );
+    }
+
+    /// J-K-L: Shuttle forward (L key). Increments speed forward (1x -> 2x -> 4x -> 8x).
+    pub fn shuttle_forward(&mut self) {
+        let current = if !self.playing {
+            concat_core::time::ShuttleSpeed::STOPPED
+        } else {
+            concat_core::time::ShuttleSpeed::from_multiplier(f64::from(self.shuttle_speed))
+        };
+        let next = current.step_forward();
+        self.play_at_speed(next.multiplier_f32());
+        self.notify(&format!("Shuttle: {}", next.label()), false);
+    }
+
+    /// J-K-L: Shuttle reverse (J key). Increments speed in reverse (-1x -> -2x -> -4x -> -8x).
+    pub fn shuttle_reverse(&mut self) {
+        let current = if !self.playing {
+            concat_core::time::ShuttleSpeed::STOPPED
+        } else {
+            concat_core::time::ShuttleSpeed::from_multiplier(f64::from(self.shuttle_speed))
+        };
+        let next = current.step_reverse();
+        self.play_at_speed(next.multiplier_f32());
+        self.notify(&format!("Shuttle: {}", next.label()), false);
+    }
+
+    /// J-K-L: Shuttle stop (K key). Stops playback and resets speed.
+    pub fn shuttle_stop(&mut self) {
+        self.pause();
+        self.notify("Playback: Paused", false);
+    }
+
     pub fn pause(&mut self) {
         // The picture stopped from anywhere - a seek, a step, an edit -
         // stops the take with it. The panel's own pause comes through here
@@ -278,6 +384,7 @@ impl Studio {
         }
         let was_playing = self.playing;
         self.playing = false;
+        self.shuttle_speed = 1.0;
         self.transport.stop();
         self.host.playback.pause();
         // The textures playback streamed through are let go once it stops.
@@ -310,10 +417,36 @@ impl Studio {
         self.request_preview();
     }
 
+    /// Moves the playhead to an exact position (e.g. frame step or snapped
+    /// scrub), triggering audio scrubbing when enabled and paused.
+    pub fn seek_exact_scrub(&mut self, seconds: f32) {
+        if let Some(first) = self.voiceover.on_seek() {
+            if first {
+                self.notify(&t("voiceover.playheadHeld"), false);
+            }
+            return;
+        }
+        self.close_source();
+        let old_playhead = f64::from(self.playhead);
+        self.playhead = seconds.max(0.0);
+        if self.prefs.playhead_stops_at_end {
+            self.playhead = self.playhead.min(self.duration().max(0.0));
+        }
+        let new_playhead = f64::from(self.playhead);
+        if self.prefs.scrub_audio() && !self.playing {
+            self.host
+                .playback
+                .scrub(old_playhead, new_playhead, self.prefs.scrub_volume());
+        } else {
+            self.host.playback.seek(new_playhead);
+        }
+        self.request_preview();
+    }
+
     /// A scrub: the playhead goes to `seconds`, snapped as Settings says.
     pub fn scrub(&mut self, seconds: f32) {
         let seconds = self.playhead_snapped(seconds.max(0.0));
-        self.seek(seconds);
+        self.seek_exact_scrub(seconds);
     }
 
     // ── the preview axis ──

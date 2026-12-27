@@ -8,11 +8,11 @@ mod common;
 
 use std::sync::mpsc;
 
-use common::{BOUND, Gate, budget, log, named, next, outcome, state_of, written};
 use concat_sched::{
     CancelReason, Config, Job, JobError, JobHandle, JobState, Lane, Outcome, Refusal, Resource,
     ResourceUse, Scheduler,
 };
+use common::{BOUND, Gate, budget, log, named, next, outcome, state_of, written};
 
 const ENCODERS: Resource = Resource::ENCODER_SESSIONS;
 const GPU: Resource = Resource::GPU_MEMORY;

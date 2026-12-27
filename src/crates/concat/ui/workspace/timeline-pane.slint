@@ -139,6 +139,8 @@ export component TimelinePane inherits Rectangle {
     in property <[TrackData]> tracks;
     in property <[ClipData]> clips;
     in property <float> playhead;
+    in property <float> mark-in: -1.0;
+    in property <float> mark-out: -1.0;
     in property <[float]> key-marks;
     in property <float> frame-rate: 30;
     in property <float> scroll-left;
@@ -563,6 +565,8 @@ export component TimelinePane inherits Rectangle {
                 key-marks: root.key-marks;
                 tool: root.tool;
                 playhead: root.playhead;
+                mark-in: root.mark-in;
+                mark-out: root.mark-out;
                 frame-rate: root.frame-rate;
                 scroll-left: root.scroll-left;
                 seconds-per-pixel: root.seconds-per-pixel;

@@ -14,11 +14,11 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{BOUND, events, outcome};
 use concat_sched::{
     CancelReason, CancelToken, Coalesce, Config, End, Event, Job, JobContext, JobError, JobHandle,
     Lane, Machine, Outcome, Owner, Resource, Scheduler, Ticket,
 };
+use common::{BOUND, events, outcome};
 
 const SUBMITTERS: usize = 4;
 const EACH: usize = 150;

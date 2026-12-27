@@ -572,7 +572,8 @@ fn import_earlier(
         )
     };
     let text = std::str::from_utf8(bytes).map_err(|error| refused(&error))?;
-    let (document, notes) = concat_import::import_project(text).map_err(|error| refused(&error))?;
+    let (document, notes) =
+        concat_import::import_project(text).map_err(|error| refused(&error))?;
     let kept = projects::keep_earlier_copy(path, bytes).map_err(|error| {
         refused(&format_args!(
             "a copy of its file could not be kept beside it ({error})"

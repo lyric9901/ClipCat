@@ -118,16 +118,20 @@
 
 #![forbid(unsafe_code)]
 
+pub mod assets;
 pub mod commands;
 pub mod document;
 pub mod file;
 pub mod history;
 pub mod id;
 pub mod map;
+pub mod meme_sounds;
 pub mod model;
+pub mod presets;
 pub mod save;
 pub mod table;
 pub mod time;
+pub mod workspace;
 
 pub use document::{
     ChangePart, ChangeSet, Changed, Commit, Document, Draft, Origin, PATH_BYTES, Rejected,

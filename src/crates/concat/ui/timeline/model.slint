@@ -31,6 +31,12 @@ export enum TimelineTool {
     select,
     /// click a clip to cut it where the pointer is; B turns it on and off
     split,
+    /// roll edit tool: drag shared cut between adjacent clips; N activates
+    roll,
+    /// slip edit tool: shift source in/out within clip body; Y activates
+    slip,
+    /// slide edit tool: shift clip and trim flanking neighbours; U activates
+    slide,
 }
 
 /// One tab. A project holds several timelines the way it holds sequences in

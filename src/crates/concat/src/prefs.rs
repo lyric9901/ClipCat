@@ -507,6 +507,15 @@ pub struct Preferences {
     /// means the project's own folder (#750 / #836).
     #[serde(default)]
     pub export_folders: BTreeMap<String, String>,
+    /// Keyboard shortcut preset: Concat (default), Premiere Pro, DaVinci Resolve, or Final Cut Pro.
+    #[serde(default)]
+    pub keymap_preset: crate::keymap::KeymapPreset,
+    /// Audio scrubbing: play audio feedback while scrubbing playhead or stepping frames.
+    #[serde(default)]
+    pub scrub_audio: Option<bool>,
+    /// Audio scrub volume multiplier (0.0 to 2.0, default 1.0).
+    #[serde(default)]
+    pub scrub_volume: Option<f32>,
     /// What this run knows of the file; see [`OnDisk`].
     #[serde(skip)]
     disk: OnDisk,
@@ -764,6 +773,16 @@ impl Preferences {
     /// Whether a launch opens on the last session's layout.
     pub fn remembers_layout(&self) -> bool {
         self.remember_layout.unwrap_or(true)
+    }
+
+    /// Whether audio scrubbing is enabled (default true).
+    pub fn scrub_audio(&self) -> bool {
+        self.scrub_audio.unwrap_or(true)
+    }
+
+    /// Audio scrub volume multiplier (default 1.0, range 0.0..=2.0).
+    pub fn scrub_volume(&self) -> f32 {
+        self.scrub_volume.unwrap_or(1.0).clamp(0.0, 2.0)
     }
 
     /// Sets the magnetic timeline by the person's choice.
@@ -1817,5 +1836,27 @@ mod tests {
             .count();
         assert_eq!(leftovers, 0);
         let _ = std::fs::remove_dir_all(dirs.config.parent().expect("a root"));
+    }
+
+    #[test]
+    fn keymap_preset_serializes_and_roundtrips() {
+        let mut prefs = Preferences::default();
+        assert_eq!(prefs.keymap_preset, crate::keymap::KeymapPreset::Concat);
+
+        prefs.keymap_preset = crate::keymap::KeymapPreset::Premiere;
+        let text = serde_json::to_string(&prefs).unwrap();
+        assert!(text.contains("\"keymapPreset\":\"premiere\""), "{text}");
+        let back: Preferences = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.keymap_preset, crate::keymap::KeymapPreset::Premiere);
+
+        prefs.keymap_preset = crate::keymap::KeymapPreset::Resolve;
+        let text = serde_json::to_string(&prefs).unwrap();
+        let back: Preferences = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.keymap_preset, crate::keymap::KeymapPreset::Resolve);
+
+        prefs.keymap_preset = crate::keymap::KeymapPreset::FinalCut;
+        let text = serde_json::to_string(&prefs).unwrap();
+        let back: Preferences = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.keymap_preset, crate::keymap::KeymapPreset::FinalCut);
     }
 }

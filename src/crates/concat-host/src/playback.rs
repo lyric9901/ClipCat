@@ -519,8 +519,15 @@ fn gain_at(clip: &ActiveClip, local: f64) -> f32 {
 enum Msg {
     SetClips(Vec<ActiveClip>),
     Play(f64),
+    PlaySpeed(f64, f64),
     Pause,
     Seek(f64),
+    Scrub {
+        from: f64,
+        to: f64,
+        generation: u64,
+        volume: f32,
+    },
 }
 
 struct Shared {
@@ -532,6 +539,8 @@ struct Shared {
     /// position, so a reader that catches the old one of these two with
     /// the new other still reads a clock that ran on smoothly.
     origin_micros: AtomicI64,
+    /// Playback speed multiplier scaled by 1000 (1000 = 1.0x, -2000 = -2.0x).
+    speed_x1000: AtomicI64,
     epoch: std::time::Instant,
     playing: AtomicBool,
     /// Whether an output stream is up and its callback is what moves the
@@ -565,6 +574,7 @@ impl Shared {
         Self {
             position_micros: AtomicU64::new(0),
             origin_micros: AtomicI64::new(0),
+            speed_x1000: AtomicI64::new(1000),
             epoch: std::time::Instant::now(),
             playing: AtomicBool::new(false),
             driven: AtomicBool::new(false),
@@ -578,13 +588,26 @@ impl Shared {
     /// are saying now, held at `floor` - where Play or a seek put the
     /// playhead - until the sound gets there, so the picture waits for the
     /// sound rather than stepping back to meet it.
-    fn stamp_heard(&self, heard: f64, floor: f64) {
-        let position = (heard.max(floor).max(0.0) * 1_000_000.0) as u64;
+    fn stamp_heard(&self, heard: f64, floor: f64, speed: f64) {
+        let clamped = if speed >= 0.0 {
+            heard.max(floor).max(0.0)
+        } else {
+            heard.min(floor).max(0.0)
+        };
+        let position = (clamped * 1_000_000.0) as u64;
         self.position_micros.store(position, Ordering::Relaxed);
-        self.origin_micros.store(
-            self.now_micros() - (heard * 1_000_000.0) as i64,
-            Ordering::Relaxed,
-        );
+        self.origin_micros
+            .store(self.now_micros(), Ordering::Relaxed);
+    }
+
+    /// Lands the clock at `seconds`, now, and records `speed`.
+    fn stamp_speed(&self, seconds: f64, speed: f64) {
+        let position = (seconds.max(0.0) * 1_000_000.0) as u64;
+        self.position_micros.store(position, Ordering::Relaxed);
+        let scaled = (speed * 1000.0).round() as i64;
+        self.speed_x1000.store(scaled, Ordering::Relaxed);
+        self.origin_micros
+            .store(self.now_micros(), Ordering::Relaxed);
     }
 
     /// Lands the clock at `seconds`, now.
@@ -592,7 +615,12 @@ impl Shared {
         let position = (seconds.max(0.0) * 1_000_000.0) as u64;
         self.position_micros.store(position, Ordering::Relaxed);
         self.origin_micros
-            .store(self.now_micros() - position as i64, Ordering::Relaxed);
+            .store(self.now_micros(), Ordering::Relaxed);
+    }
+
+    fn speed(&self) -> f64 {
+        let val = self.speed_x1000.load(Ordering::Relaxed);
+        if val == 0 { 1.0 } else { val as f64 / 1000.0 }
     }
 
     fn now_micros(&self) -> i64 {
@@ -625,12 +653,25 @@ impl Shared {
         if !self.playing.load(Ordering::Relaxed) {
             return position;
         }
-        let run_on =
-            (self.now_micros() - self.origin_micros.load(Ordering::Relaxed)) as f64 / 1_000_000.0;
-        if !self.driven.load(Ordering::Relaxed) {
-            return run_on.max(position);
+        let speed = self.speed();
+        if speed.abs() < 1e-6 {
+            return position;
         }
-        run_on.clamp(position, position + COAST.as_secs_f64())
+        let elapsed =
+            (self.now_micros() - self.origin_micros.load(Ordering::Relaxed)) as f64 / 1_000_000.0;
+        let run_on = position + elapsed * speed;
+        if !self.driven.load(Ordering::Relaxed) {
+            return if speed >= 0.0 {
+                run_on.max(position)
+            } else {
+                run_on.min(position).max(0.0)
+            };
+        }
+        if speed >= 0.0 {
+            run_on.clamp(position, position + COAST.as_secs_f64() * speed)
+        } else {
+            run_on.clamp((position + COAST.as_secs_f64() * speed).max(0.0), position)
+        }
     }
 
     /// Lands the stored position where the clock is now: before a pause
@@ -822,6 +863,8 @@ pub struct Playback {
     last_active: Arc<Mutex<Vec<ActiveClip>>>,
     /// Whether this holds the fine timer; see [`fine_timer`].
     fine: AtomicBool,
+    /// Monotonic counter for audio scrub requests so stale scrub snippets are dropped.
+    scrub_generation: AtomicU64,
 }
 
 /// A playback failure the user would otherwise experience as unexplained
@@ -896,6 +939,7 @@ impl Playback {
             }),
             last_active,
             fine: AtomicBool::new(false),
+            scrub_generation: AtomicU64::new(0),
         });
 
         for index in 0..DECODE_WORKERS {
@@ -909,14 +953,24 @@ impl Playback {
         Ok(playback)
     }
 
-    /// Starts playing from `position` seconds.
+    /// Starts playing from `position` seconds at 1x forward speed.
     pub fn play(&self, position: f64) {
+        self.play_speed(position, 1.0);
+    }
+
+    /// Starts playing from `position` seconds at variable `speed`.
+    pub fn play_speed(&self, position: f64, speed: f64) {
         if !self.fine.swap(true, Ordering::Relaxed) {
             fine_timer(true);
         }
-        self.shared.stamp(position);
+        self.shared.stamp_speed(position, speed);
         self.shared.playing.store(true, Ordering::Relaxed);
-        let _ = self.tx.send(Msg::Play(position.max(0.0)));
+        let _ = self.tx.send(Msg::PlaySpeed(position.max(0.0), speed));
+    }
+
+    /// The active playback speed multiplier.
+    pub fn speed(&self) -> f64 {
+        self.shared.speed()
     }
 
     /// Stops playing; the position holds.
@@ -937,6 +991,27 @@ impl Playback {
         // position itself, or the atomic keeps serving the pre-seek time.
         self.shared.stamp(clamped);
         let _ = self.tx.send(Msg::Seek(clamped));
+    }
+
+    /// Scrubs audio from `from` to `to` seconds with given `volume` multiplier.
+    pub fn scrub(&self, from: f64, to: f64, volume: f32) {
+        let clamped_to = to.max(0.0);
+        let clamped_from = from.max(0.0);
+        self.shared.stamp(clamped_to);
+        let scrub_gen = self.scrub_generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let _ = self.tx.send(Msg::Scrub {
+            from: clamped_from,
+            to: clamped_to,
+            generation: scrub_gen,
+            volume: volume.clamp(0.0, 2.0),
+        });
+    }
+
+    /// Single frame-step or directional instant scrub at `position`.
+    pub fn scrub_step(&self, position: f64, forward: bool, volume: f32) {
+        let clamped = position.max(0.0);
+        let delta = if forward { 0.033 } else { -0.033 };
+        self.scrub((clamped - delta).max(0.0), clamped, volume);
     }
 
     /// The clock: timeline seconds, from the device's own sample counter.
@@ -1631,7 +1706,10 @@ fn supervise_stream(
                             // The window stopped the clock and landed it
                             // itself, in `pause`; the message is only the
                             // stream's to act on.
-                            Msg::Pause | Msg::Seek(_) => {}
+                            Msg::Pause
+                            | Msg::Seek(_)
+                            | Msg::PlaySpeed(_, _)
+                            | Msg::Scrub { .. } => {}
                         }
                     }
                 }
@@ -1693,16 +1771,28 @@ where
     use cpal::traits::{DeviceTrait, StreamTrait};
 
     let channels = config.channels as usize;
-    let step = 1.0 / f64::from(config.sample_rate);
+    let sample_rate_hz = config.sample_rate;
+    let step = 1.0 / f64::from(sample_rate_hz);
 
     // Seed from the world as it is, not from zero: a stream rebuilt mid-
     // playback resumes the same clips at the shared clock's position.
     let mut clips: Vec<ActiveClip> = locked(last_active).clone();
     let mut playing = shared.playing.load(Ordering::Relaxed);
     let mut position = shared.position();
+    let mut speed = shared.speed();
     // Where the last Play or seek put the playhead: the clock holds there
     // until the sound from it reaches the speakers.
     let mut floor = position;
+
+    let mut scrub_active = false;
+    let mut scrub_gen = 0u64;
+    let mut scrub_traj = concat_core::scrub::ScrubTrajectory::compute(0.0, 0.0, sample_rate_hz);
+    let mut scrub_cursor = 0.0f64;
+    let mut scrub_frame_idx = 0usize;
+    let mut scrub_volume = 1.0f32;
+    let mut scrub_prev_left = 0.0f32;
+    let mut scrub_prev_right = 0.0f32;
+    let mut scrub_smoothing_frames = 0usize;
 
     let failed = Arc::new(AtomicBool::new(false));
     let rx = Arc::clone(rx);
@@ -1726,13 +1816,50 @@ where
                             Msg::Play(at) => {
                                 position = at;
                                 floor = at;
+                                speed = 1.0;
                                 playing = true;
+                                scrub_active = false;
                             }
-                            Msg::Pause => playing = false,
+                            Msg::PlaySpeed(at, s) => {
+                                position = at;
+                                floor = at;
+                                speed = s;
+                                playing = true;
+                                scrub_active = false;
+                            }
+                            Msg::Pause => {
+                                playing = false;
+                                scrub_active = false;
+                            }
                             Msg::Seek(at) => {
                                 position = at;
                                 floor = at;
                                 sought = true;
+                                scrub_active = false;
+                            }
+                            Msg::Scrub {
+                                from,
+                                to,
+                                generation,
+                                volume,
+                            } => {
+                                position = to;
+                                floor = to;
+                                sought = true;
+                                if !playing && generation >= scrub_gen {
+                                    scrub_gen = generation;
+                                    let traj = concat_core::scrub::ScrubTrajectory::compute(
+                                        from,
+                                        to,
+                                        sample_rate_hz,
+                                    );
+                                    scrub_cursor = traj.start_seconds;
+                                    scrub_frame_idx = 0;
+                                    scrub_traj = traj;
+                                    scrub_volume = volume;
+                                    scrub_active = true;
+                                    scrub_smoothing_frames = 96.min(traj.total_frames / 2);
+                                }
                             }
                         }
                     }
@@ -1746,7 +1873,96 @@ where
                     if sought {
                         shared.stamp(position);
                     }
-                    data.fill(T::from_sample(0.0));
+                    if !scrub_active {
+                        data.fill(T::from_sample(0.0));
+                        return;
+                    }
+
+                    let silent = shared.muted.load(Ordering::Relaxed);
+                    let (mut loudest_left, mut loudest_right) = (0.0f32, 0.0f32);
+
+                    for frame in data.chunks_mut(channels) {
+                        if !scrub_active || scrub_frame_idx >= scrub_traj.total_frames {
+                            scrub_active = false;
+                            for extra in frame.iter_mut() {
+                                *extra = T::from_sample(0.0);
+                            }
+                            continue;
+                        }
+
+                        let env = scrub_traj.envelope(scrub_frame_idx);
+                        scrub_frame_idx += 1;
+
+                        let mut left = 0.0f32;
+                        let mut right = 0.0f32;
+
+                        for clip in &clips {
+                            let local = scrub_cursor - clip.start;
+                            if local < 0.0 || local >= clip.duration {
+                                continue;
+                            }
+                            let gain = gain_at(clip, local);
+                            if gain <= 0.0 {
+                                continue;
+                            }
+                            let read = local * f64::from(PCM_RATE);
+                            let index = read.floor() as i64 + clip.lead;
+                            let fraction = (read - read.floor()) as f32;
+                            let pcm = &clip.pcm;
+                            left += gain
+                                * (pcm.sample(index, 0) * (1.0 - fraction)
+                                    + pcm.sample(index + 1, 0) * fraction);
+                            right += gain
+                                * (pcm.sample(index, 1) * (1.0 - fraction)
+                                    + pcm.sample(index + 1, 1) * fraction);
+                        }
+
+                        if silent {
+                            left = 0.0;
+                            right = 0.0;
+                        } else {
+                            left *= env * scrub_volume;
+                            right *= env * scrub_volume;
+                        }
+
+                        if scrub_smoothing_frames > 0 {
+                            let smooth_factor = scrub_smoothing_frames as f32 / 96.0;
+                            left = left * (1.0 - smooth_factor) + scrub_prev_left * smooth_factor;
+                            right =
+                                right * (1.0 - smooth_factor) + scrub_prev_right * smooth_factor;
+                            scrub_smoothing_frames -= 1;
+                        }
+
+                        scrub_prev_left = left;
+                        scrub_prev_right = right;
+
+                        loudest_left = loudest_left.max(left.abs());
+                        loudest_right = loudest_right.max(right.abs());
+
+                        frame[0] = T::from_sample(left.clamp(-1.0, 1.0));
+                        if channels > 1 {
+                            frame[1] = T::from_sample(right.clamp(-1.0, 1.0));
+                        }
+                        for extra in frame.iter_mut().skip(2) {
+                            *extra = T::from_sample(0.0);
+                        }
+
+                        scrub_cursor += scrub_traj.step_per_frame;
+                        if scrub_cursor < 0.0 {
+                            scrub_cursor = 0.0;
+                            scrub_active = false;
+                        }
+                    }
+
+                    for (cell, loudest) in [
+                        (&shared.peak_left, loudest_left),
+                        (&shared.peak_right, loudest_right),
+                    ] {
+                        if loudest > f32::from_bits(cell.load(Ordering::Relaxed)) {
+                            cell.store(loudest.to_bits(), Ordering::Relaxed);
+                        }
+                    }
+
                     return;
                 }
 
@@ -1798,7 +2014,10 @@ where
                         *extra = T::from_sample(0.0);
                     }
 
-                    position += step;
+                    position += step * speed;
+                    if position < 0.0 {
+                        position = 0.0;
+                    }
                 }
 
                 // One writer, so a load and a store keep the larger without
@@ -1821,7 +2040,7 @@ where
                     .playback
                     .duration_since(stamp.callback)
                     .min(MOST_AHEAD);
-                shared.stamp_heard(begun - ahead.as_secs_f64(), floor);
+                shared.stamp_heard(begun - ahead.as_secs_f64() * speed, floor, speed);
             },
             {
                 let events = Arc::clone(events);

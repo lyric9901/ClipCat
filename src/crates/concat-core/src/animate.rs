@@ -53,24 +53,34 @@ impl Ease {
     pub const OUT: Ease = Ease::new(0.0, 0.0, 0.58, 1.0);
     /// Slow at both ends. CSS `ease-in-out`.
     pub const IN_OUT: Ease = Ease::new(0.42, 0.0, 0.58, 1.0);
+    /// Hold / Constant: stays at start value until target is reached.
+    pub const HOLD: Ease = Ease::new(-1.0, 0.0, -1.0, 0.0);
 
     /// The four control-point numbers, as given.
     pub const fn new(x1: f64, y1: f64, x2: f64, y2: f64) -> Ease {
         Ease { x1, y1, x2, y2 }
     }
 
+    /// Whether this is a hold / step interpolation.
+    pub fn is_hold(self) -> bool {
+        self.x1 < -0.5
+    }
+
     /// Whether this is the straight line, to within a hair. What lets the
     /// mixer skip resampling a ride that has nothing to resample.
     pub fn is_linear(self) -> bool {
-        (self.x1 - self.y1).abs() < 1e-6 && (self.x2 - self.y2).abs() < 1e-6
+        !self.is_hold() && (self.x1 - self.y1).abs() < 1e-6 && (self.x2 - self.y2).abs() < 1e-6
     }
 
     /// The eased fraction for a linear one.
     pub fn apply(self, t: f64) -> f64 {
-        if self.is_linear() {
-            return t.clamp(0.0, 1.0);
+        if self.is_hold() {
+            if t >= 1.0 - 1e-6 { 1.0 } else { 0.0 }
+        } else if self.is_linear() {
+            t.clamp(0.0, 1.0)
+        } else {
+            bezier_y_at_x(self.x1, self.y1, self.x2, self.y2, t)
         }
-        bezier_y_at_x(self.x1, self.y1, self.x2, self.y2, t)
     }
 }
 

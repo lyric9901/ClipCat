@@ -127,9 +127,12 @@ impl Filter {
     }
 }
 
-/// Whether a target is one of Concat's own crates.
-fn own(target: &str) -> bool {
-    target.starts_with("concat")
+/// Whether a target is one of Concat/Concat's own crates.
+pub(crate) fn own(target: &str) -> bool {
+    target
+        .strip_prefix("concat")
+        .or_else(|| target.strip_prefix("concat"))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('_') || rest.starts_with(':'))
 }
 
 /// Whether `target` is `module` or a module inside it: `wgpu` covers

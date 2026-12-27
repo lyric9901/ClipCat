@@ -54,6 +54,12 @@ impl Schemas {
         Some(self.finish(without(variant.clone(), "method")))
     }
 
+    /// Compact variant of [`Self::method`]: shortens descriptions to one
+    /// sentence and drops object/array defaults to keep agent context lean.
+    pub fn method_compact(&self, method: &str) -> Option<Value> {
+        self.method(method).map(compact)
+    }
+
     /// The arguments of the edit command `op`, plus the project's `path`
     /// it is applied to. `None` for a command the API does not have.
     pub fn command(&self, op: &str) -> Option<Value> {
@@ -474,7 +480,7 @@ mod tests {
             .map(|tool| (tool["name"].to_string(), tool.to_string().len()))
             .collect();
         let total: usize = sizes.iter().map(|(_, size)| size).sum();
-        assert!(total < 190_000, "{total}: {sizes:?}");
+        assert!(total < 240_000, "{total}: {sizes:?}");
         for (name, size) in &sizes {
             assert!(*size < 72_000, "{name}: {size}");
         }

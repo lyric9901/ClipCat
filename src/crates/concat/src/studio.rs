@@ -530,6 +530,22 @@ pub enum Gesture {
         /// as the pressed clip, each stopped at its own limits (#965).
         with: Vec<String>,
     },
+    /// Dragging a shared cut between two adjacent clips.
+    RollTrim {
+        head_clip: String,
+        tail_clip: String,
+    },
+    /// Dragging a clip body to slip its source window.
+    Slip {
+        clip: String,
+        original_offset: Tick,
+    },
+    /// Dragging a clip body between two adjacent clips to slide it.
+    Slide {
+        clip: String,
+        prev_clip: String,
+        next_clip: String,
+    },
     /// Dragging a transition's duration handle on the timeline.
     TransitionResize {
         clip: String,
@@ -1167,6 +1183,7 @@ pub struct Studio {
     pub media_focused: bool,
     pub playhead: f32,
     pub playing: bool,
+    pub shuttle_speed: f32,
     transport: slint::Timer,
     /// The preview axis: the instant under the pointer while it crosses the
     /// lanes, which the monitor shows instead of the playhead's. None when
@@ -1386,6 +1403,16 @@ pub struct Studio {
     /// A file from the library lent the monitor and the speakers; see
     /// `crate::source`.
     pub source: Option<crate::source::Source>,
+    /// Remembered in/out marks per media item, in seconds.
+    pub source_marks: HashMap<String, (Option<f64>, Option<f64>)>,
+    /// Remembered in/out marks per timeline sequence id, in seconds.
+    pub timeline_marks: HashMap<String, (Option<f64>, Option<f64>)>,
+    /// Target video lane for 3-point editing.
+    pub target_video_lane: Option<LaneId>,
+    /// Target audio lane for 3-point editing.
+    pub target_audio_lane: Option<LaneId>,
+    /// Active workspace tab name ("Editing", "Color", "Audio", "Motion", "Effects", "Custom").
+    pub active_workspace: String,
     /// The VU meters' feed; see `crate::meters`.
     pub meters: crate::meters::MeterFeed,
     /// The voiceover take, while one runs.
@@ -3213,6 +3240,7 @@ impl Studio {
             playhead: 0.0,
             // ~20px a second: a ten-second cut fits a pane at its default width.
             playing: false,
+            shuttle_speed: 1.0,
             transport: slint::Timer::default(),
             hover: None,
             hover_hush: slint::Timer::default(),
@@ -3289,6 +3317,11 @@ impl Studio {
             speech: crate::panes::speech::SpeechPane::with_saved(&host.dirs),
             sounds: crate::panes::sounds::SoundsPane::open(&host.dirs),
             source: None,
+            source_marks: HashMap::new(),
+            timeline_marks: HashMap::new(),
+            target_video_lane: None,
+            target_audio_lane: None,
+            active_workspace: "Editing".to_owned(),
             meters: crate::meters::MeterFeed::default(),
             voiceover: crate::panes::voiceover::VoiceoverPane::default(),
             account: crate::panes::account::AccountPane::default(),

@@ -8,11 +8,11 @@ mod common;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
-use common::{BOUND, Gate, budget, hold, log, named, next, outcome, small, state_of, written};
 use concat_sched::{
     CancelReason, Coalesce, Config, Job, JobError, JobKey, JobState, Lane, Outcome, Refusal,
     Scheduler,
 };
+use common::{BOUND, Gate, budget, hold, log, named, next, outcome, small, state_of, written};
 
 #[test]
 fn a_newer_job_replaces_one_still_waiting_which_never_runs() {

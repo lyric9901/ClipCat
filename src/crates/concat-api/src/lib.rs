@@ -297,6 +297,19 @@ impl Stopper {
     }
 }
 
+/// Loads any imported and library effect packages into the global catalogue,
+/// returning warnings for packages that failed to load.
+pub fn install_effects(dirs: &AppDirs) -> Vec<String> {
+    let recalled = concat_host::packs::recalled(dirs);
+    let refused = Catalogue::install(&concat_effects::Sources {
+        own: &dirs.effects(),
+        library: &concat_host::packs::effects(dirs),
+        carried: None,
+        recalled: &recalled,
+    });
+    refused.all().map(|error| error.to_string()).collect()
+}
+
 impl Api {
     /// An API over this machine's app directories, reporting its jobs
     /// through `events`.

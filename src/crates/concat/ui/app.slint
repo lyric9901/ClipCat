@@ -230,11 +230,11 @@ export {
     NewVoiceData,
 }
 export component App inherits Window {
-    title: "Concat";
+    title: "ClipCat";
     // The taskbar's and Alt-Tab's picture on Windows, and the window
     // list's on X11. A Mac takes its Dock icon from the bundle and ignores
     // this; the .exe's own, for Explorer, is embedded by build.rs.
-    icon: @image-url("../../../../assets/icons/concat_logo_256.png");
+    icon: @image-url("../../../../assets/icons/clipcat_logo_256.png");
     // Where the strip carries its own window buttons the platform's
     // decorations are not wanted, and this is the property Slint keeps
     // them off with: the winit backend re-applies `no-frame` to the
@@ -436,6 +436,8 @@ export component App inherits Window {
     callback settings-playhead-chosen(index: int);
     callback settings-size-picked(index: int);
     callback settings-playhead-stops-changed(on: bool);
+    callback settings-scrub-audio-changed(on: bool);
+    callback settings-scrub-volume-changed(vol: float);
     callback settings-click-moves-playhead-changed(on: bool);
     callback settings-playhead-step-changed(index: int);
     callback settings-library-changed(on: bool);
@@ -460,6 +462,7 @@ export component App inherits Window {
     callback settings-shortcut-capture(id: string);
     callback settings-shortcut-reset(id: string);
     callback settings-shortcut-reset-all();
+    callback settings-keymap-preset-changed(index: int);
     callback model-activated(id: string);
     callback model-download(id: string);
     callback model-cancel(id: string);
@@ -1048,6 +1051,7 @@ export component App inherits Window {
         shortcut-capture(id) => { root.settings-shortcut-capture(id); }
         shortcut-reset(id) => { root.settings-shortcut-reset(id); }
         shortcut-reset-all => { root.settings-shortcut-reset-all(); }
+        keymap-preset-changed(index) => { root.settings-keymap-preset-changed(index); }
         show-log => { root.settings-show-log(); }
         language-changed(index) => { root.settings-language-changed(index); }
         log-level-changed(index) => { root.settings-log-level-changed(index); }
@@ -1058,6 +1062,8 @@ export component App inherits Window {
         playhead-chosen(index) => { root.settings-playhead-chosen(index); }
         size-picked(index) => { root.settings-size-picked(index); }
         playhead-stops-changed(on) => { root.settings-playhead-stops-changed(on); }
+        scrub-audio-changed(on) => { root.settings-scrub-audio-changed(on); }
+        scrub-volume-changed(vol) => { root.settings-scrub-volume-changed(vol); }
         click-moves-playhead-changed(on) => { root.settings-click-moves-playhead-changed(on); }
         playhead-step-changed(index) => { root.settings-playhead-step-changed(index); }
         library-changed(on) => { root.settings-library-changed(on); }
