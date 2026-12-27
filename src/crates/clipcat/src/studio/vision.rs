@@ -36,8 +36,11 @@ impl Studio {
                 continue;
             }
             if Cutouts::tripped(&request) {
-                let dir =
-                    clipcat_vision::mask_dir(&request.project, &request.media_path, request.subject);
+                let dir = clipcat_vision::mask_dir(
+                    &request.project,
+                    &request.media_path,
+                    request.subject,
+                );
                 if self.tripped_strokes.insert(dir) {
                     log::warn!("cutout: media the app closed while analysing is skipped");
                     self.notify(&t("studio.removeBackgroundSkipped"), true);
@@ -193,8 +196,10 @@ impl Studio {
         let settings = clip.stabilize?;
         let session = self.session.as_ref()?;
         let media = self.project().media_by_id(&clip.media_id)?;
-        let dir =
-            clipcat_vision::stabilize::motion_dir(std::path::Path::new(session.path()), &media.path);
+        let dir = clipcat_vision::stabilize::motion_dir(
+            std::path::Path::new(session.path()),
+            &media.path,
+        );
         let motion = clipcat_vision::stabilize::Motion::read(&dir)?;
         let speed = clip.speed.max(0.0625);
         let correction = clipcat_vision::stabilize::path::correct(
@@ -554,7 +559,8 @@ impl Studio {
                 let result = enhancers.preview(&request, &mut |progress| {
                     // The model's download is the one slow part a preview
                     // can have; the tiles themselves take seconds.
-                    if let clipcat_host::enhance::Progress::Fetching { received, total } = progress {
+                    if let clipcat_host::enhance::Progress::Fetching { received, total } = progress
+                    {
                         let fraction = received as f32 / total.max(1) as f32;
                         if fraction - last >= 0.01 {
                             last = fraction;

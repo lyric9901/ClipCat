@@ -469,8 +469,8 @@ impl ExportPane {
     /// The codec the sheet has chosen - HEVC for an HDR file where H.264
     /// was, since H.264 does not carry HDR.
     pub fn codec(&self, studio: &Studio) -> clipcat_media::VideoCodec {
-        let codec =
-            clipcat_media::VideoCodec::ALL[self.codec.min(clipcat_media::VideoCodec::ALL.len() - 1)];
+        let codec = clipcat_media::VideoCodec::ALL
+            [self.codec.min(clipcat_media::VideoCodec::ALL.len() - 1)];
         if self.hdr(studio) && codec == clipcat_media::VideoCodec::H264 {
             clipcat_media::VideoCodec::Hevc
         } else {
@@ -483,8 +483,8 @@ impl ExportPane {
     /// written in can be written at ten bits here - on a phone it cannot,
     /// and the file is tone-mapped rather than failing.
     pub fn hdr(&self, studio: &Studio) -> bool {
-        let chosen =
-            clipcat_media::VideoCodec::ALL[self.codec.min(clipcat_media::VideoCodec::ALL.len() - 1)];
+        let chosen = clipcat_media::VideoCodec::ALL
+            [self.codec.min(clipcat_media::VideoCodec::ALL.len() - 1)];
         let deep = match chosen {
             clipcat_media::VideoCodec::H264 => clipcat_media::VideoCodec::Hevc,
             codec => codec,

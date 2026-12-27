@@ -421,8 +421,10 @@ impl Titles {
                 clipcat_text::render(fonts, &title, width, height)
                     .map_err(|error| error.to_string())?
             }
-            Painting::Shape(style) => clipcat_text::render_shape(&shape_style(style), width, height)
-                .map_err(|error| error.to_string())?,
+            Painting::Shape(style) => {
+                clipcat_text::render_shape(&shape_style(style), width, height)
+                    .map_err(|error| error.to_string())?
+            }
         };
         std::fs::create_dir_all(&self.dir).map_err(|error| error.to_string())?;
         std::fs::write(&png, &rendered.png).map_err(|error| error.to_string())?;

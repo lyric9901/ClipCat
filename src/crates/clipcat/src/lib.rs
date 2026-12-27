@@ -236,7 +236,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: bool) -> Result<(), slint::
                     // not up, into the project's bin.
                     let to_library = studio.sounds.shown
                         && !paths.is_empty()
-                        && paths.iter().all(|path| clipcat_host::sounds::is_sound(path));
+                        && paths
+                            .iter()
+                            .all(|path| clipcat_host::sounds::is_sound(path));
                     if studio.on_start {
                         // On the launch screen there is no project to
                         // import into: a dropped project opens, and media
