@@ -22,7 +22,9 @@ use std::sync::{Mutex, OnceLock};
 
 use clipcat_core::frame::Signal;
 use clipcat_media::decode::{DecodeOptions, Decoder, FrameSource};
-use clipcat_media::{ColorRange, EncodeOptions, Encoder, FrameSink, Priority, RateMode, VideoCodec};
+use clipcat_media::{
+    ColorRange, EncodeOptions, Encoder, FrameSink, Priority, RateMode, VideoCodec,
+};
 
 /// A file with more pixels than this gets a proxy: anything larger than
 /// full HD.

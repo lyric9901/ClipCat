@@ -4694,7 +4694,10 @@ mod tests {
         clips[1].effects = vec![AppliedFilter::new("concat.mono")];
         let planned = resolve::planned_geometry(&clips[0]).expect("planned");
         assert!(planned.flip_h && !planned.flip_v);
-        assert_eq!(planned.crop, clipcat_render::Crop::of([0.25, 0.0, 0.0, 0.5]));
+        assert_eq!(
+            planned.crop,
+            clipcat_render::Crop::of([0.25, 0.0, 0.0, 0.5])
+        );
         let planned = resolve::planned_geometry(&clips[1]).expect("planned, effects or not");
         assert!(planned.flip_v);
 
